@@ -475,6 +475,46 @@ test("authentication API: validation, register, login, /me and logout", async ()
   });
   assert.equal(missingPostDelete.status, 404);
 
+  // Notes: content CRUD and ownership isolation.
+  const anonymousNotes = await request("/notes");
+  assert.equal(anonymousNotes.status, 401);
+
+  const invalidNote = await request("/notes", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ content: "" }),
+  });
+  assert.equal(invalidNote.status, 400);
+
+  const createdNote = await request("/notes", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ content: "Nexora private note" }),
+  });
+  assert.equal(createdNote.status, 201);
+  const noteBody = await createdNote.json() as { note: { id: string; content: string; userId: string } };
+  assert.equal(noteBody.note.content, "Nexora private note");
+  assert.equal(noteBody.note.userId, registrationBody.user.id);
+  const noteId = noteBody.note.id;
+
+  const ownerNotes = await request("/notes", { headers: firstAuth });
+  assert.ok(((await ownerNotes.json()) as { notes: Array<{ id: string }> }).notes.some((note) => note.id === noteId));
+
+  const otherNotes = await request("/notes", { headers: secondAuth });
+  assert.equal(((await otherNotes.json()) as { notes: Array<{ id: string }> }).notes.some((note) => note.id === noteId), false);
+
+  const otherNoteUpdate = await request(`/notes/${noteId}`, {
+    method: "PATCH", headers: secondAuth, body: JSON.stringify({ content: "intrusion" }),
+  });
+  assert.equal(otherNoteUpdate.status, 404);
+
+  const updatedNote = await request(`/notes/${noteId}`, {
+    method: "PATCH", headers: firstAuth, body: JSON.stringify({ content: "Updated Nexora private note" }),
+  });
+  assert.equal(updatedNote.status, 200);
+  assert.equal((await updatedNote.json() as { note: { content: string } }).note.content, "Updated Nexora private note");
+
+  const deletedNote = await request(`/notes/${noteId}`, { method: "DELETE", headers: firstAuth });
+  assert.equal(deletedNote.status, 200);
+  assert.equal((await request(`/notes/${noteId}`, { method: "DELETE", headers: firstAuth })).status, 404);
+
   // Tasks: authenticated CRUD, completion/reminder updates and per-user isolation.
   const anonymousTasks = await request("/tasks");
   assert.equal(anonymousTasks.status, 401);
