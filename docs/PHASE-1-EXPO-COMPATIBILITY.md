@@ -37,3 +37,23 @@ GitHub file editor لا يشغل pnpm ولا يستطيع توليد lockfile ب
 - typecheck للهاتف: اجتاز.
 - typecheck للـ mockup-sandbox: فشل بالخطأين أعلاه.
 - بناء Android: لم يُختبر.
+
+## تدقيق إضافي لحزم Expo SDK 54 — 2026-12-28
+تمت مقارنة manifest الهاتف مباشرة مع قائمة Expo الرسمية للحزم المضمنة في فرع SDK 54 (packages/expo/bundledNativeModules.json في مستودع expo/expo، ref: sdk-54).
+
+الحزم التالية في artifacts/mobile/package.json ليست متوافقة مع خط SDK 54 الحالي، لأنها محددة على إصدارات SDK 56:
+
+| الحزمة | الموجود حالياً | إصدار SDK 54 الموصى به رسمياً |
+|---|---:|---:|
+| expo-contacts | ^56.0.7 | ~15.0.11 |
+| expo-crypto | ^56.0.4 | ~15.0.9 |
+| expo-local-authentication | ^56.0.4 | ~17.0.9 |
+| expo-notifications | ^56.0.15 | ~0.32.17 |
+| expo-secure-store | ^56.0.4 | ~15.0.8 |
+
+هذه قيم قائمة SDK 54 الرسمية التي تم جلبها من ملف Expo نفسه، وليست تخميناً من رقم الإصدار. بقية إصدارات Expo الظاهرة في manifest تمت مقارنتها مبدئياً؛ يجب تشغيل pnpm exec expo install --check بعد معالجة lockfile للتحقق الشامل.
+
+## قرار التنفيذ
+- لا نغيّر package manifests قبل وجود pnpm فعلي لتوليد pnpm-lock.yaml ثم التحقق عبر pnpm install --frozen-lockfile.
+- بعد توحيد تعريفات React على خط React 19.1 المتوافق مع SDK 54، يجب فحص peers للحزم الويب وإعادة التوليد ثم تشغيل typecheck وExpo install check.
+- لا نحدّث React/React Native أو Expo إلى SDK أحدث؛ خط المشروع المعتمد حالياً Expo 54 / React Native 0.81.5 / React 19.1.0.
