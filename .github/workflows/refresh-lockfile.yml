@@ -47,6 +47,8 @@ jobs:
       - name: Expo SDK 54 compatibility
         run: pnpm --filter @workspace/mobile exec expo install --check
       - name: Commit generated lockfile
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if git diff --quiet -- pnpm-lock.yaml; then
             echo "Lockfile already current."
