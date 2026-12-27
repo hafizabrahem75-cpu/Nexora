@@ -329,6 +329,47 @@ test("authentication API: validation, register, login, /me and logout", async ()
   assert.equal(interactedPost.likesCount, 1);
   assert.equal(interactedPost.commentsCount, 1);
 
+  // Notifications: like/comment events reach only the post owner and can be marked read.
+  let ownerNotifications: Array<{ id: string; type: string; read: boolean; userId: string }> = [];
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const response = await request("/notifications", { headers: firstAuth });
+    assert.equal(response.status, 200);
+    ownerNotifications = (await response.json() as { notifications: typeof ownerNotifications }).notifications;
+    if (ownerNotifications.some((item) => item.type === "post_liked") &&
+        ownerNotifications.some((item) => item.type === "post_commented")) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(ownerNotifications.some((item) => item.type === "post_liked"), "post owner receives a like notification");
+  assert.ok(ownerNotifications.some((item) => item.type === "post_commented"), "post owner receives a comment notification");
+  assert.ok(ownerNotifications.every((item) => item.userId === registrationBody.user.id), "notifications are scoped to their recipient");
+
+  const unreadCount = await request("/notifications/unread-count", { headers: firstAuth });
+  assert.equal(unreadCount.status, 200);
+  assert.ok((await unreadCount.json() as { count: number }).count >= 2);
+
+  const invalidMarkRead = await request("/notifications/mark-read", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ ids: [] }),
+  });
+  assert.equal(invalidMarkRead.status, 400);
+
+  const likeNotification = ownerNotifications.find((item) => item.type === "post_liked")!;
+  const markOneRead = await request("/notifications/mark-read", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ ids: [likeNotification.id] }),
+  });
+  assert.equal(markOneRead.status, 200);
+  const unreadAfterOne = await request("/notifications/unread-count", { headers: firstAuth });
+  assert.ok((await unreadAfterOne.json() as { count: number }).count >= 1);
+
+  const markAllRead = await request("/notifications/mark-read", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ all: true }),
+  });
+  assert.equal(markAllRead.status, 200);
+  const unreadAfterAll = await request("/notifications/unread-count", { headers: firstAuth });
+  assert.equal((await unreadAfterAll.json() as { count: number }).count, 0);
+
+  const anonymousNotifications = await request("/notifications");
+  assert.equal(anonymousNotifications.status, 401);
+
   const otherUserDelete = await request(`/community/posts/${postId}`, {
     method: "DELETE", headers: secondAuth,
   });
