@@ -11,11 +11,11 @@
 |---|---:|---:|
 | expo-contacts | ^56.0.7 | ~15.0.11 |
 | expo-crypto | ^56.0.4 | ~15.0.9 |
-| expo-local-authentication | ^56.0.4 | ~17.0.8 |
+| expo-local-authentication | ^56.0.4 | ~17.0.9 |
 | expo-notifications | ^56.0.15 | ~0.32.17 |
 | expo-secure-store | ^56.0.4 | ~15.0.8 |
 
-The target values are based on the project's previously captured Expo startup compatibility warnings. Before applying, confirm them in the actual SDK 54 workspace using pnpm exec expo install --check or pnpm exec expo install --fix in a disposable working tree. Do not blindly copy current/latest SDK package versions.
+The target values were checked against Expo's official SDK 54 bundledNativeModules.json on the sdk-54 branch: https://github.com/expo/expo/blob/sdk-54/packages/expo/bundledNativeModules.json. The official SDK 54 values are contacts ~15.0.11, crypto ~15.0.9, local-authentication ~17.0.9, notifications ~0.32.17, and secure-store ~15.0.8. This supersedes the earlier approximate warning value for local-authentication (~17.0.8).
 
 ## Required safe execution
 1. Work only on branch audit/phase-1-baseline or a child feature branch; never modify main directly.
@@ -28,4 +28,4 @@ The target values are based on the project's previously captured Expo startup co
 8. Verify Android native build and web bundle before merging.
 
 ## Important
-GitHub's file-edit API cannot run pnpm or regenerate the lockfile. Therefore this document records the exact repair plan; package manifests and lockfile have intentionally not been changed yet. A manifest-only edit would leave the lockfile inconsistent and could break reproducible installs.
+GitHub's file-edit API cannot run pnpm or regenerate the lockfile. Therefore this document records the verified SDK 54 targets; package manifests and lockfile have intentionally not been changed yet. A manifest-only edit would leave the lockfile inconsistent and could break reproducible installs.
