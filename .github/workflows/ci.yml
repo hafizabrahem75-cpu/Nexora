@@ -31,3 +31,5 @@ jobs:
       - name: Expo SDK 54 compatibility
         run: pnpm --filter @workspace/mobile exec expo install --check
 # Lockfile verification follows the generated-lockfile commit.
+
+# Dependency refresh workflow owns lockfile generation; CI validates the committed result.
