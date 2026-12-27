@@ -263,6 +263,72 @@ test("authentication API: validation, register, login, /me and logout", async ()
   assert.equal(editedPost.status, 200);
   assert.equal((await editedPost.json() as { post: { content: string } }).post.content, "Nexora edited post");
 
+  // Likes: one row per user/post, idempotent repeated likes and stable counters.
+  const anonymousLike = await request(`/community/posts/${postId}/like`, { method: "POST" });
+  assert.equal(anonymousLike.status, 401);
+
+  const firstLike = await request(`/community/posts/${postId}/like`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal(firstLike.status, 200);
+  assert.equal((await firstLike.json() as { likesCount: number }).likesCount, 1);
+
+  const duplicateLike = await request(`/community/posts/${postId}/like`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal((await duplicateLike.json() as { likesCount: number }).likesCount, 1);
+
+  const secondLike = await request(`/community/posts/${postId}/like`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({}),
+  });
+  assert.equal((await secondLike.json() as { likesCount: number }).likesCount, 2);
+
+  const likesList = await request(`/community/posts/${postId}/likes`, { headers: firstAuth });
+  assert.equal(likesList.status, 200);
+  assert.equal((await likesList.json() as { likes: unknown[] }).likes.length, 2);
+
+  const firstUnlike = await request(`/community/posts/${postId}/like`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal((await firstUnlike.json() as { likesCount: number }).likesCount, 1);
+
+  const duplicateUnlike = await request(`/community/posts/${postId}/like`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal((await duplicateUnlike.json() as { likesCount: number }).likesCount, 1);
+
+  // Comments: authenticated creation, validation, list and counter updates.
+  const anonymousComment = await request(`/community/posts/${postId}/comments`, {
+    method: "POST", body: JSON.stringify({ content: "anonymous" }),
+  });
+  assert.equal(anonymousComment.status, 401);
+
+  const invalidComment = await request(`/community/posts/${postId}/comments`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ content: "" }),
+  });
+  assert.equal(invalidComment.status, 400);
+
+  const createdComment = await request(`/community/posts/${postId}/comments`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ content: "Nexora integration comment" }),
+  });
+  assert.equal(createdComment.status, 201);
+  const commentBody = await createdComment.json() as { comment: { id: string; content: string; author: { id: string } }; commentsCount: number };
+  assert.equal(commentBody.comment.content, "Nexora integration comment");
+  assert.equal(commentBody.comment.author.id, secondBody.user.id);
+  assert.equal(commentBody.commentsCount, 1);
+
+  const commentList = await request(`/community/posts/${postId}/comments`, { headers: firstAuth });
+  assert.equal(commentList.status, 200);
+  const commentListBody = await commentList.json() as { comments: Array<{ id: string; content: string }> };
+  assert.ok(commentListBody.comments.some((comment) => comment.id === commentBody.comment.id));
+
+  const postAfterInteractions = await request("/community/posts", { headers: firstAuth });
+  const postAfterInteractionsBody = await postAfterInteractions.json() as { posts: Array<{ id: string; likesCount: number; commentsCount: number }> };
+  const interactedPost = postAfterInteractionsBody.posts.find((post) => post.id === postId);
+  assert.ok(interactedPost);
+  assert.equal(interactedPost.likesCount, 1);
+  assert.equal(interactedPost.commentsCount, 1);
+
   const otherUserDelete = await request(`/community/posts/${postId}`, {
     method: "DELETE", headers: secondAuth,
   });
