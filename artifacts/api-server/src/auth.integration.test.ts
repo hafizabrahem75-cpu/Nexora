@@ -47,7 +47,7 @@ test("authentication API: validation, register, login, /me and logout", async ()
     body: JSON.stringify({ email: testEmail, password, name: "Nexora Test", username }),
   });
   assert.equal(registered.status, 201);
-  const registrationBody = await registered.json() as { token: string; user: { email: string; passwordHash?: string } };
+  const registrationBody = await registered.json() as { token: string; user: { id: string; email: string; passwordHash?: string } };
   assert.ok(registrationBody.token);
   assert.equal(registrationBody.user.email, testEmail);
   assert.equal("passwordHash" in registrationBody.user, false);
@@ -74,6 +74,52 @@ test("authentication API: validation, register, login, /me and logout", async ()
 
   const me = await request("/auth/me", { headers: { authorization: `Bearer ${loginBody.token}` } });
   assert.equal(me.status, 200);
+  const meBody = await me.json() as { user: { id: string; email: string; passwordHash?: string } };
+  assert.equal(meBody.user.id, registrationBody.user.id);
+  assert.equal(meBody.user.email, testEmail);
+  assert.equal("passwordHash" in meBody.user, false);
+
+  const unauthenticatedProfile = await request("/auth/profile", {
+    method: "PUT",
+    body: JSON.stringify({ name: "Should Not Update" }),
+  });
+  assert.equal(unauthenticatedProfile.status, 401, "profile updates require authentication");
+
+  const invalidProfile = await request("/auth/profile", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${loginBody.token}` },
+    body: JSON.stringify({ name: "" }),
+  });
+  assert.equal(invalidProfile.status, 400, "invalid profile data must be rejected");
+
+  const profileUpdate = await request("/auth/profile", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${loginBody.token}` },
+    body: JSON.stringify({ name: "Nexora Profile Test", bio: "Integration profile", profileVisibility: "friends" }),
+  });
+  assert.equal(profileUpdate.status, 200);
+  const updatedProfile = await profileUpdate.json() as { user: { id: string; name: string; bio: string; profileVisibility: string; passwordHash?: string } };
+  assert.equal(updatedProfile.user.id, registrationBody.user.id);
+  assert.equal(updatedProfile.user.name, "Nexora Profile Test");
+  assert.equal(updatedProfile.user.bio, "Integration profile");
+  assert.equal(updatedProfile.user.profileVisibility, "friends");
+  assert.equal("passwordHash" in updatedProfile.user, false);
+
+  const publicProfile = await request(`/users/profile/${registrationBody.user.id}`, {
+    headers: { authorization: `Bearer ${loginBody.token}` },
+  });
+  assert.equal(publicProfile.status, 200);
+  const publicProfileBody = await publicProfile.json() as { user: { id: string; name: string; bio: string }; stats: { postsCount: number; friendsCount: number; followersCount: number; followingCount: number; isFollowing: boolean } };
+  assert.equal(publicProfileBody.user.id, registrationBody.user.id);
+  assert.equal(publicProfileBody.user.name, "Nexora Profile Test");
+  assert.equal(publicProfileBody.user.bio, "Integration profile");
+  assert.equal(publicProfileBody.stats.postsCount, 0);
+  assert.equal(publicProfileBody.stats.isFollowing, false);
+
+  const missingProfile = await request("/users/profile/00000000-0000-4000-8000-000000000000", {
+    headers: { authorization: `Bearer ${loginBody.token}` },
+  });
+  assert.equal(missingProfile.status, 404, "unknown profile IDs should return 404");
 
   const logout = await request("/auth/logout", {
     method: "POST",
