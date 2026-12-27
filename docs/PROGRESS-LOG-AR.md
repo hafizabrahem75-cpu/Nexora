@@ -112,3 +112,13 @@
 - Replit: لا يزال أثره موجوداً في سكربت dev داخل `artifacts/mobile/package.json`، ويظل مؤجلاً للمرحلة 9 حسب القرار.
 - APK: لم يُبنَ ولم يُختبر على جهاز فعلي.
 
+
+
+### إصلاح آلية تحديث lockfile — 2026-12-28 (commit 92ce68463aca066ee1469479d5bbdd11e2303051)
+- تم فحص سجل run 52182018060 وتحديد سبب فشل CI بدقة: frozen install رفض pnpm-lock.yaml لأن specifier المسجل كان expo ~54.0.27 وexpo-constants ~18.0.11، بينما manifest يطلب ~54.0.37 و~18.0.14.
+- تمت مراجعة run 52181698358: التوليد وfrozen install وTypeScript وExpo check كلها نجحت؛ التعثر كان في rebase بعد توليد lockfile بسبب ملفات عمل غير مرحّلة.
+- تم استبدال خطوة rebase/retry في .github/workflows/refresh-lockfile.yml بتصميم يبدأ كل محاولة من آخر نسخة للفرع (fetch + reset --hard)، ثم يعيد توليد lockfile ويعيد الفحوص الثلاثة قبل commit/push. المحاولات محدودة بثلاث مرات، ولا يُعاد استخدام lockfile من حالة فرع قديمة.
+- صلاحية contents: write موجودة في workflow الخاص بالتحديث. لم يُعدّل main.
+- commit إصلاح workflow: 92ce68463aca066ee1469479d5bbdd11e2303051.
+- تم إطلاق تشغيل تحديث lockfile رقم 52183184712 وتشغيل CI رقم 52183184921 على commit الإصلاح؛ كانا بحالة queued وقت تسجيل هذا السطر، لذلك لم تُعلن نتيجة بعد.
+- الحالة: المرحلة 2 ما زالت قيد التنفيذ. لا تزال نتيجة lockfile commit والفحوص على commit واحد مطلوبة قبل إغلاقها.
