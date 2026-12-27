@@ -46,3 +46,8 @@
 - تأكد وجود خمس حزم بإصدارات SDK 56 داخل تطبيق SDK 54: expo-contacts، expo-crypto، expo-local-authentication، expo-notifications، expo-secure-store.
 - وثّقت الإصدارات الرسمية المقابلة لـ SDK 54 في docs/PHASE-1-EXPO-COMPATIBILITY.md.
 - لم تُعدّل manifests أو lockfile بعد؛ لا يمكن توليد lockfile صحيح دون pnpm فعلي. المرحلة 1 ما زالت قيد التنفيذ، والمرحلة 2 لم تبدأ.
+### نتيجة CI 52178834713
+- فشل فحص Workspace typecheck بعد نجاح تثبيت 1120 حزمة.
+- نجحت فحوص المكتبات والخادم والهاتف والسكربتات؛ فشل mockup-sandbox فقط في calendar.tsx:132 وspinner.tsx:7 بسبب React.Ref type duplication.
+- فحص lockfile أكد @types/react 19.2.14 / @types/react-dom 19.2.3 في mockup-sandbox مقابل خط 19.1 في mobile وReact Native. السبب المرجح المؤكد بالملفات هو اختلاف نسخ تعريفات React داخل workspace.
+- الإجراء التالي: توحيد types على خط 19.1، توليد lockfile فعلياً بـ pnpm، ثم frozen install + typecheck. لم يُعلن الإصلاح جاهزاً.
