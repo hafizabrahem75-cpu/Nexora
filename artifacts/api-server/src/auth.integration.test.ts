@@ -475,6 +475,98 @@ test("authentication API: validation, register, login, /me and logout", async ()
   });
   assert.equal(missingPostDelete.status, 404);
 
+  // Tasks: authenticated CRUD, completion/reminder updates and per-user isolation.
+  const anonymousTasks = await request("/tasks");
+  assert.equal(anonymousTasks.status, 401);
+
+  const invalidTask = await request("/tasks", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ title: "" }),
+  });
+  assert.equal(invalidTask.status, 400);
+
+  const createdTask = await request("/tasks", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ title: "Nexora task integration", reminderAt: "2027-01-10T10:00:00.000Z" }),
+  });
+  assert.equal(createdTask.status, 201);
+  const taskBody = await createdTask.json() as { task: { id: string; title: string; completed: boolean; userId: string; reminderAt: string | null } };
+  assert.equal(taskBody.task.title, "Nexora task integration");
+  assert.equal(taskBody.task.completed, false);
+  assert.equal(taskBody.task.userId, registrationBody.user.id);
+  const taskId = taskBody.task.id;
+
+  const firstTaskList = await request("/tasks", { headers: firstAuth });
+  const firstTaskListBody = await firstTaskList.json() as { tasks: Array<{ id: string }> };
+  assert.ok(firstTaskListBody.tasks.some((task) => task.id === taskId));
+
+  const secondTaskList = await request("/tasks", { headers: secondAuth });
+  const secondTaskListBody = await secondTaskList.json() as { tasks: Array<{ id: string }> };
+  assert.equal(secondTaskListBody.tasks.some((task) => task.id === taskId), false);
+
+  const otherTaskUpdate = await request(`/tasks/${taskId}`, {
+    method: "PATCH", headers: secondAuth, body: JSON.stringify({ completed: true }),
+  });
+  assert.equal(otherTaskUpdate.status, 404, "users cannot update another user's task");
+
+  const updatedTask = await request(`/tasks/${taskId}`, {
+    method: "PATCH", headers: firstAuth,
+    body: JSON.stringify({ title: "Updated Nexora task", completed: true, reminderAt: null }),
+  });
+  assert.equal(updatedTask.status, 200);
+  const updatedTaskBody = await updatedTask.json() as { task: { title: string; completed: boolean; reminderAt: string | null } };
+  assert.equal(updatedTaskBody.task.title, "Updated Nexora task");
+  assert.equal(updatedTaskBody.task.completed, true);
+  assert.equal(updatedTaskBody.task.reminderAt, null);
+
+  const deletedTask = await request(`/tasks/${taskId}`, { method: "DELETE", headers: firstAuth });
+  assert.equal(deletedTask.status, 200);
+  assert.equal((await request(`/tasks/${taskId}`, { method: "DELETE", headers: firstAuth })).status, 404);
+
+  // Goals: same CRUD guarantees and strict ownership isolation.
+  const anonymousGoals = await request("/goals");
+  assert.equal(anonymousGoals.status, 401);
+
+  const invalidGoal = await request("/goals", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ title: "" }),
+  });
+  assert.equal(invalidGoal.status, 400);
+
+  const createdGoal = await request("/goals", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ title: "Nexora goal integration", reminderAt: "2027-02-01T09:00:00.000Z" }),
+  });
+  assert.equal(createdGoal.status, 201);
+  const goalBody = await createdGoal.json() as { goal: { id: string; title: string; completed: boolean; userId: string } };
+  assert.equal(goalBody.goal.title, "Nexora goal integration");
+  assert.equal(goalBody.goal.completed, false);
+  assert.equal(goalBody.goal.userId, registrationBody.user.id);
+  const goalId = goalBody.goal.id;
+
+  const firstGoalList = await request("/goals", { headers: firstAuth });
+  assert.ok(((await firstGoalList.json()) as { goals: Array<{ id: string }> }).goals.some((goal) => goal.id === goalId));
+
+  const secondGoalList = await request("/goals", { headers: secondAuth });
+  assert.equal(((await secondGoalList.json()) as { goals: Array<{ id: string }> }).goals.some((goal) => goal.id === goalId), false);
+
+  const otherGoalUpdate = await request(`/goals/${goalId}`, {
+    method: "PATCH", headers: secondAuth, body: JSON.stringify({ completed: true }),
+  });
+  assert.equal(otherGoalUpdate.status, 404);
+
+  const updatedGoal = await request(`/goals/${goalId}`, {
+    method: "PATCH", headers: firstAuth,
+    body: JSON.stringify({ title: "Updated Nexora goal", completed: true, reminderAt: null }),
+  });
+  assert.equal(updatedGoal.status, 200);
+  const updatedGoalBody = await updatedGoal.json() as { goal: { title: string; completed: boolean; reminderAt: string | null } };
+  assert.equal(updatedGoalBody.goal.title, "Updated Nexora goal");
+  assert.equal(updatedGoalBody.goal.completed, true);
+  assert.equal(updatedGoalBody.goal.reminderAt, null);
+
+  const deletedGoal = await request(`/goals/${goalId}`, { method: "DELETE", headers: firstAuth });
+  assert.equal(deletedGoal.status, 200);
+  assert.equal((await request(`/goals/${goalId}`, { method: "DELETE", headers: firstAuth })).status, 404);
+
   const logout = await request("/auth/logout", {
     method: "POST",
     headers: { authorization: `Bearer ${loginBody.token}` },
