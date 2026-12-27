@@ -51,3 +51,10 @@
 - نجحت فحوص المكتبات والخادم والهاتف والسكربتات؛ فشل mockup-sandbox فقط في calendar.tsx:132 وspinner.tsx:7 بسبب React.Ref type duplication.
 - فحص lockfile أكد @types/react 19.2.14 / @types/react-dom 19.2.3 في mockup-sandbox مقابل خط 19.1 في mobile وReact Native. السبب المرجح المؤكد بالملفات هو اختلاف نسخ تعريفات React داخل workspace.
 - الإجراء التالي: توحيد types على خط 19.1، توليد lockfile فعلياً بـ pnpm، ثم frozen install + typecheck. لم يُعلن الإصلاح جاهزاً.
+
+### محاولة إصلاح تلقائية — 2026-12-28
+- تم توحيد @types/react و@types/react-dom في catalog على سلسلة 19.1 المتوافقة مع React 19.1 / RN 0.81 / Expo 54.
+- تطبيق الهاتف أصبح يستخدم catalog المشترك لتعريفات React.
+- تمت مواءمة خمس حزم Expo من SDK 56 إلى إصدارات SDK 54 الرسمية.
+- أضيف GitHub Actions workflow لتوليد pnpm-lock.yaml تلقائياً باستخدام pnpm 10.28.1 ثم حفظه في فرع التدقيق.
+- تشغيل CI رقم 180 قيد التنفيذ، وworkflow تحديث lockfile رقم 2 في قائمة الانتظار. الحالة النهائية غير معروفة بعد.
