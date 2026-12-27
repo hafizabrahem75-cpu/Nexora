@@ -370,6 +370,91 @@ test("authentication API: validation, register, login, /me and logout", async ()
   const anonymousNotifications = await request("/notifications");
   assert.equal(anonymousNotifications.status, 401);
 
+  // Direct messaging requires friendship and enforces participant-only access.
+  const anonymousConversations = await request("/conversations");
+  assert.equal(anonymousConversations.status, 401);
+
+  const conversationWithoutFriendship = await request("/conversations", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ friendId: secondBody.user.id }),
+  });
+  assert.equal(conversationWithoutFriendship.status, 403, "non-friends cannot open a direct conversation");
+
+  const renewedFriendRequest = await request("/friends/request", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ receiverId: secondBody.user.id }),
+  });
+  assert.equal(renewedFriendRequest.status, 201);
+  const renewedRequestBody = await renewedFriendRequest.json() as { request: { id: string } };
+  const renewedAcceptance = await request(`/friends/accept/${renewedRequestBody.request.id}`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({}),
+  });
+  assert.equal(renewedAcceptance.status, 200);
+
+  const invalidConversation = await request("/conversations", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ friendId: "not-a-uuid" }),
+  });
+  assert.equal(invalidConversation.status, 400);
+
+  const openedConversation = await request("/conversations", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ friendId: secondBody.user.id }),
+  });
+  assert.equal(openedConversation.status, 201);
+  const conversationBody = await openedConversation.json() as { conversationId: string };
+  assert.ok(conversationBody.conversationId);
+
+  const existingConversation = await request("/conversations", {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ friendId: registrationBody.user.id }),
+  });
+  assert.equal(existingConversation.status, 200, "opening the same DM must reuse the existing conversation");
+  assert.equal((await existingConversation.json() as { conversationId: string }).conversationId, conversationBody.conversationId);
+
+  const emptyMessage = await request(`/conversations/${conversationBody.conversationId}/messages`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ content: "" }),
+  });
+  assert.equal(emptyMessage.status, 400, "empty messages must be rejected");
+
+  const sentMessage = await request(`/conversations/${conversationBody.conversationId}/messages`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ content: "Hello from Nexora integration test" }),
+  });
+  assert.equal(sentMessage.status, 201);
+  const sentMessageBody = await sentMessage.json() as { message: { id: string; content: string; senderId: string; conversationId: string } };
+  assert.equal(sentMessageBody.message.content, "Hello from Nexora integration test");
+  assert.equal(sentMessageBody.message.senderId, registrationBody.user.id);
+  assert.equal(sentMessageBody.message.conversationId, conversationBody.conversationId);
+
+  const receivedMessages = await request(`/conversations/${conversationBody.conversationId}/messages`, {
+    headers: secondAuth,
+  });
+  assert.equal(receivedMessages.status, 200);
+  const receivedMessagesBody = await receivedMessages.json() as { messages: Array<{ id: string; content: string }> };
+  assert.ok(receivedMessagesBody.messages.some((message) => message.id === sentMessageBody.message.id));
+
+  const secondSentMessage = await request(`/conversations/${conversationBody.conversationId}/messages`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ content: "Reply received" }),
+  });
+  assert.equal(secondSentMessage.status, 201);
+
+  const conversationList = await request("/conversations", { headers: firstAuth });
+  assert.equal(conversationList.status, 200);
+  const conversationListBody = await conversationList.json() as { conversations: Array<{ id: string; otherUser: { id: string }; lastMessage: { content: string }; unreadCount: number }> };
+  const listedConversation = conversationListBody.conversations.find((item) => item.id === conversationBody.conversationId);
+  assert.ok(listedConversation);
+  assert.equal(listedConversation.otherUser.id, secondBody.user.id);
+  assert.equal(listedConversation.lastMessage.content, "Reply received");
+  assert.equal(listedConversation.unreadCount, 1);
+
+  const anonymousMessages = await request(`/conversations/${conversationBody.conversationId}/messages`);
+  assert.equal(anonymousMessages.status, 401);
+
+  const outsiderConversation = await request("/conversations/00000000-0000-4000-8000-000000000000/messages", {
+    headers: firstAuth,
+  });
+  assert.equal(outsiderConversation.status, 403);
+
+  const outsiderSend = await request("/conversations/00000000-0000-4000-8000-000000000000/messages", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ content: "unauthorized" }),
+  });
+  assert.equal(outsiderSend.status, 403);
+
   const otherUserDelete = await request(`/community/posts/${postId}`, {
     method: "DELETE", headers: secondAuth,
   });
