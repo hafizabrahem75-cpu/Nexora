@@ -5,7 +5,7 @@
 - الاستضافة المفضلة لاحقاً: حلول مجانية قدر الإمكان.
 - الذكاء الاصطناعي: Hybrid؛ مفتاح Groq يبقى سرياً على الخادم فقط.
 - GitHub هو مصدر الحقيقة، والعمل على فرع منفصل دون تعديل main.
-- اتباع ترتيب التنفيذ في `NEXORA_MASTER_PLAN_AR.md` حرفياً.
+- اتباع ترتيب التنفيذ في NEXORA_MASTER_PLAN_AR.md حرفياً.
 - لا تُعلّم أي ميزة «جاهزة» إلا بعد اختبار فعلي موثق.
 
 ## ترتيب التنفيذ المعتمد
@@ -20,41 +20,33 @@
 9. إزالة الاعتماد على Replit (دون نقل استضافة الآن).
 10. بناء APK واختباره وتسليمه.
 
-## آخر تقدم موثق
-### CI run 52177927164 — فشل جزئي
-- Checkout وNode 22.24.0 وpnpm 10.28.1 نجحت.
-- `pnpm install --frozen-lockfile` نجح وثبت 1120 حزمة.
-- فحص المكتبات المشتركة والخادم والهاتف والـ scripts اجتاز.
-- فشل `artifacts/mockup-sandbox` فقط في:
-  - `src/components/ui/calendar.tsx:132`
-  - `src/components/ui/spinner.tsx:7`
-- رمز الخطأ TS2322: تعارض تعريفات `React.Ref` بين نسختين من `@types/react`.
-- السبب المحدد من manifest/workspace/lockfile: catalog يطلب أنواع React 19.2.x بينما تطبيق الهاتف يطلب 19.1.x؛ lockfile يحتوي النسختين.
-- أضيف تشخيص تفصيلي في `docs/PHASE-1-EXPO-COMPATIBILITY.md`.
+## المرحلة الأولى — مكتملة (2026-12-28)
 
-## الحالة
-- المهمة 1: قيد التنفيذ؛ سبب فشل typecheck معروف ومحدد، لكن الإصلاح لم ينفذ بعد.
-- المهمة 2: لم تبدأ.
-- المهام 3–10: لم تبدأ حسب الترتيب.
+### Nexora CI run 52180570251 — نجاح كامل
+- Commit المفحوص: 0f6a0e69715af94c6e267b42acb8bd9537c8a585.
+- pnpm install --frozen-lockfile: نجح.
+- pnpm run typecheck: نجح.
+- نجحت فحوص المكتبات المشتركة وAPI والهاتف وMockup Sandbox وScripts.
+- رابط النتيجة: https://github.com/hafizabrahem75-cpu/Nexora/actions/runs/52180570251
+
+### إصلاحات خط الأساس المحفوظة
+- توحيد @types/react و@types/react-dom عبر catalog المشترك على سلسلة 19.1.
+- جعل تطبيق الهاتف يستخدم تعريفات React من catalog.
+- تحديث حزم Expo الخمس إلى نسخ SDK 54 الموثقة.
+- إعادة توليد pnpm-lock.yaml باستخدام pnpm 10.28.1 من GitHub Actions، لا بتعديل يدوي.
+- حفظ lockfile في commit 4efcacf2dc13849efc70a1f1271ed62d41c1e8de.
+
+## المرحلة الثانية — قيد التنفيذ
+- التحقق من توافق حزم تطبيق Expo SDK 54 باستخدام أمر Expo الرسمي expo install --check.
+- مراجعة manifests وpeer dependencies وأي حزم SDK غير متوافقة.
+- عند أي تعديل: إعادة توليد lockfile عبر pnpm، ثم frozen install وtypecheck وExpo compatibility check.
+- لا تُعلن المرحلة الثانية جاهزة حتى تنجح الفحوص الثلاثة على commit واحد.
+
+## الحالة الحالية
+- المرحلة 1: مكتملة بفحص CI موثق.
+- المرحلة 2: قيد التنفيذ؛ التوافق يحتاج تحققاً إضافياً بأداة Expo.
+- المراحل 3–10: لم تبدأ حسب الترتيب.
 - APK: لم يُبنَ ولم يُختبر.
 
 ## الخطوة التالية
-توحيد أنواع React/React DOM على إصدارات متوافقة مع React 19.1 وRN 0.81 وExpo 54، ثم توليد pnpm-lock.yaml بأداة pnpm فعلية وتشغيل CI مجدداً. لا تعدل lockfile يدوياً ولا تغيّر ملفات التطبيق لمعالجة تعارض التبعيات.
-
-### تدقيق توافق Expo الإضافي — 2026-12-28
-- تمت مراجعة artifacts/mobile/package.json ومقارنته بملف Expo الرسمي packages/expo/bundledNativeModules.json على فرع sdk-54.
-- تأكد وجود خمس حزم بإصدارات SDK 56 داخل تطبيق SDK 54: expo-contacts، expo-crypto، expo-local-authentication، expo-notifications، expo-secure-store.
-- وثّقت الإصدارات الرسمية المقابلة لـ SDK 54 في docs/PHASE-1-EXPO-COMPATIBILITY.md.
-- لم تُعدّل manifests أو lockfile بعد؛ لا يمكن توليد lockfile صحيح دون pnpm فعلي. المرحلة 1 ما زالت قيد التنفيذ، والمرحلة 2 لم تبدأ.
-### نتيجة CI 52178834713
-- فشل فحص Workspace typecheck بعد نجاح تثبيت 1120 حزمة.
-- نجحت فحوص المكتبات والخادم والهاتف والسكربتات؛ فشل mockup-sandbox فقط في calendar.tsx:132 وspinner.tsx:7 بسبب React.Ref type duplication.
-- فحص lockfile أكد @types/react 19.2.14 / @types/react-dom 19.2.3 في mockup-sandbox مقابل خط 19.1 في mobile وReact Native. السبب المرجح المؤكد بالملفات هو اختلاف نسخ تعريفات React داخل workspace.
-- الإجراء التالي: توحيد types على خط 19.1، توليد lockfile فعلياً بـ pnpm، ثم frozen install + typecheck. لم يُعلن الإصلاح جاهزاً.
-
-### محاولة إصلاح تلقائية — 2026-12-28
-- تم توحيد @types/react و@types/react-dom في catalog على سلسلة 19.1 المتوافقة مع React 19.1 / RN 0.81 / Expo 54.
-- تطبيق الهاتف أصبح يستخدم catalog المشترك لتعريفات React.
-- تمت مواءمة خمس حزم Expo من SDK 56 إلى إصدارات SDK 54 الرسمية.
-- أضيف GitHub Actions workflow لتوليد pnpm-lock.yaml تلقائياً باستخدام pnpm 10.28.1 ثم حفظه في فرع التدقيق.
-- تشغيل CI رقم 180 قيد التنفيذ، وworkflow تحديث lockfile رقم 2 في قائمة الانتظار. الحالة النهائية غير معروفة بعد.
+تشغيل pnpm --filter @workspace/mobile exec expo install --check ضمن CI لتدقيق توافق جميع حزم تطبيق الهاتف مع SDK 54، ثم معالجة ما يكشفه الفحص دون القفز إلى مراحل لاحقة.
