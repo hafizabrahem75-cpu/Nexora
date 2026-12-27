@@ -80,16 +80,16 @@ Nexora منصة عربية أولاً، تجمع التواصل الاجتماع
 - فصل كامل عن Replit وإعداد بناء مستقل قابل للتكرار.
 - اختبارات آلية للواجهات البرمجية والتطبيق وتدفقات المستخدم الأساسية.
 
-## 6) خط الأساس الحالي — المرحلة الأولى
-الفرع: `audit/phase-1-baseline`.
-- ملف توافق Expo: `docs/PHASE-1-EXPO-COMPATIBILITY.md`.
-- سير CI: `.github/workflows/ci.yml` ويثبت pnpm على 10.28.1 ثم يشغل التثبيت وTypeScript.
-- سجل التقدم السابق ذكر نجاح تثبيت 1120 حزمة ثم فشل typecheck في `artifacts/mockup-sandbox`. لم أتمكن في جلسة الجرد الحالية من استرجاع سجل تشغيل GitHub Actions المرتبط بالـ commit، لذلك التشخيص الدقيق للخطأ ما زال غير مثبت.
-- `artifacts/mockup-sandbox/package.json` يستخدم `@types/react` و`@types/react-dom` من catalog المشترك (19.2.x)، بينما تطبيق الهاتف يحدد `@types/react` ~19.1.10. هذا اختلاف يستحق التحقيق، لكنه ليس وحده دليلاً كافياً على سبب خطأ TypeScript.
-- `artifacts/mobile/package.json` يحدد expo SDK ~54.0.27، لكن expo-contacts وexpo-crypto وexpo-local-authentication وexpo-notifications وexpo-secure-store بإصدارات ^56.x. يجب التحقق من النسخ الدقيقة الموصى بها بواسطة Expo SDK 54 قبل تعديل package وlock معاً.
-- سكربت dev للهاتف ما زال يحتوي متغيرات Replit، وهذا مؤجل لمرحلة الاستقلال عن Replit.
+## 6) خط الأساس الحالي — المرحلة الأولى مكتملة
+الفرع: audit/phase-1-baseline.
+- CI run 52180570251 نجح بالكامل: pnpm install --frozen-lockfile وpnpm run typecheck لجميع مشاريع مساحة العمل.
+- رابط النتيجة: https://github.com/hafizabrahem75-cpu/Nexora/actions/runs/52180570251
+- تم توحيد @types/react و@types/react-dom عبر catalog على خط 19.1 المتوافق مع React Native 0.81 / Expo 54.
+- تم تحديث تطبيق الهاتف ليستهلك أنواع React من catalog.
+- تم تحديث خمس حزم Expo إلى إصدارات SDK 54 الموصى بها، ثم إعادة توليد pnpm-lock.yaml بأداة pnpm 10.28.1 وحفظه في commit 4efcacf2dc13849efc70a1f1271ed62d41c1e8de.
+- نجاح TypeScript لا يثبت وحده سلامة تشغيل التطبيق على Android؛ يلزم اختبار Expo compatibility والبناء والتشغيل لاحقاً.
+- لا يزال سكربت dev للهاتف يحتوي متغيرات Replit، وهذا مؤجل للمرحلة 9.
 - لم يتم إثبات نجاح بناء Android أو إنشاء APK.
-- لم يتم تغيير ملفات التطبيق أو قاعدة البيانات ضمن جرد هذه المرحلة.
 
 ## 7) ترتيب التنفيذ المعتمد — لا نتجاوزه
 تُنفذ المراحل بهذا الترتيب. بعد كل مهمة نحدّث سجل التقدم، ونضع الحالة «جاهز» فقط بعد اختبار موثق.
