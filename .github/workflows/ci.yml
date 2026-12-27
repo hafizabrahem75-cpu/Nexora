@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: nexora-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   typecheck:
     name: Workspace typecheck
@@ -29,7 +33,8 @@ jobs:
       - name: Run workspace typecheck
         run: pnpm run typecheck
       - name: Expo SDK 54 compatibility
-        run: pnpm --filter @workspace/mobile exec expo install --check
+        working-directory: artifacts/mobile
+        run: pnpm exec expo install --check
 # Lockfile verification follows the generated-lockfile commit.
 
 # Dependency refresh workflow owns lockfile generation; CI validates the committed result.
