@@ -13,6 +13,8 @@ on:
 permissions:
   contents: write
 
+# Serialize lockfile writers on this branch. Never rebase a generated lockfile
+# over an unknown workspace state; regenerate it from the latest branch instead.
 concurrency:
   group: nexora-dependencies-${{ github.ref }}
   cancel-in-progress: false
@@ -38,51 +40,43 @@ jobs:
           corepack prepare pnpm@10.28.1 --activate
           node --version
           pnpm --version
-      - name: Regenerate workspace lockfile
-        run: pnpm install --no-frozen-lockfile
-      - name: Verify lockfile is reproducible
-        run: pnpm install --frozen-lockfile
-      - name: TypeScript workspace checks
-        run: pnpm run typecheck
-      - name: Expo SDK 54 package compatibility
-        working-directory: artifacts/mobile
-        run: pnpm exec expo install --check
-      - name: Commit generated lockfile with bounded race recovery
+      - name: Regenerate, verify, and publish lockfile from latest branch
         env:
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
-          if git diff --quiet -- pnpm-lock.yaml; then
-            echo "Lockfile already matches all workspace manifests."
-            exit 0
-          fi
+          set -euo pipefail
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pnpm-lock.yaml
-          git commit -m "chore: regenerate pnpm lockfile"
 
           for attempt in 1 2 3; do
-            git fetch origin "$BRANCH_NAME"
-            if git rebase "origin/$BRANCH_NAME"; then
-              if git push origin "HEAD:$BRANCH_NAME"; then
-                echo "Generated and verified lockfile committed."
-                exit 0
-              fi
-            fi
+            echo "Lockfile refresh attempt ${attempt}/3"
 
-            git rebase --abort || true
-            git reset --hard "origin/$BRANCH_NAME"
+            # Start each attempt from the current remote branch, clearing any
+            # generated tracked files left by install/typecheck in this runner.
+            git fetch origin "${BRANCH_NAME}"
+            git reset --hard "origin/${BRANCH_NAME}"
+
             pnpm install --no-frozen-lockfile
             pnpm install --frozen-lockfile
             pnpm run typecheck
             (cd artifacts/mobile && pnpm exec expo install --check)
-            git add pnpm-lock.yaml
-            if git diff --cached --quiet; then
-              echo "Remote branch already contains the current lockfile."
+
+            if git diff --quiet -- pnpm-lock.yaml; then
+              echo "Lockfile already matches manifests on the latest branch."
               exit 0
             fi
-            git commit -m "chore: regenerate pnpm lockfile (retry $attempt)"
+
+            git add pnpm-lock.yaml
+            git commit -m "chore: regenerate pnpm lockfile"
+
+            if git push origin "HEAD:${BRANCH_NAME}"; then
+              echo "Generated, verified, and published pnpm-lock.yaml."
+              exit 0
+            fi
+
+            echo "Push raced with another branch update; regenerating from latest remote."
           done
 
-          echo "Could not safely publish lockfile after three retries."
+          echo "Unable to publish a lockfile after three fresh-branch attempts."
           exit 1
