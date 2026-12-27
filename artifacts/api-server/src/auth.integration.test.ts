@@ -455,6 +455,97 @@ test("authentication API: validation, register, login, /me and logout", async ()
   });
   assert.equal(outsiderSend.status, 403);
 
+  // Save/report post actions: authentication, idempotency and input validation.
+  const anonymousSave = await request(`/community/posts/${postId}/save`, { method: "POST" });
+  assert.equal(anonymousSave.status, 401);
+
+  const savedPost = await request(`/community/posts/${postId}/save`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal(savedPost.status, 200);
+  assert.equal((await savedPost.json() as { saved: boolean }).saved, true);
+
+  const savedPostAgain = await request(`/community/posts/${postId}/save`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal((await savedPostAgain.json() as { saved: boolean }).saved, true);
+
+  const unsavedPost = await request(`/community/posts/${postId}/save`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal((await unsavedPost.json() as { saved: boolean }).saved, false);
+
+  const invalidReport = await request(`/community/posts/${postId}/report`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ reason: "invalid-reason" }),
+  });
+  assert.equal(invalidReport.status, 400);
+
+  const firstReport = await request(`/community/posts/${postId}/report`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ reason: "spam" }),
+  });
+  assert.equal(firstReport.status, 200);
+  assert.equal((await firstReport.json() as { reported: boolean }).reported, true);
+
+  const duplicateReport = await request(`/community/posts/${postId}/report`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ reason: "spam" }),
+  });
+  assert.equal(duplicateReport.status, 409);
+
+  const missingReport = await request("/community/posts/00000000-0000-4000-8000-000000000000/report", {
+    method: "POST", headers: secondAuth, body: JSON.stringify({ reason: "other" }),
+  });
+  assert.equal(missingReport.status, 404);
+
+  // Image upload: verify MIME signatures, server-derived ownership and one-time linking.
+  const tinyPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/XioAAAAASUVORK5CYII=";
+  const anonymousUpload = await request("/community/images", {
+    method: "POST", body: JSON.stringify({ mimeType: "image/png", data: tinyPng }),
+  });
+  assert.equal(anonymousUpload.status, 401);
+
+  const spoofedImage = await request("/community/images", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ mimeType: "image/jpeg", data: tinyPng }),
+  });
+  assert.equal(spoofedImage.status, 422);
+
+  const invalidImage = await request("/community/images", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ mimeType: "image/png", data: "bm90YW5pbWFnZQ==" }),
+  });
+  assert.equal(invalidImage.status, 422);
+
+  const uploadedImage = await request("/community/images", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ mimeType: "image/png", data: tinyPng }),
+  });
+  assert.equal(uploadedImage.status, 201);
+  const uploadedImageBody = await uploadedImage.json() as { imageId: string };
+  assert.ok(uploadedImageBody.imageId);
+
+  const unlinkedImageRead = await request(`/community/images/${uploadedImageBody.imageId}`);
+  assert.equal(unlinkedImageRead.status, 404, "unlinked uploads must not be publicly accessible");
+
+  const stolenImageLink = await request("/community/posts", {
+    method: "POST", headers: secondAuth,
+    body: JSON.stringify({ content: "Attempt to claim another user's image", imageId: uploadedImageBody.imageId }),
+  });
+  assert.equal(stolenImageLink.status, 409, "image ownership must be enforced");
+
+  const imagePost = await request("/community/posts", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ content: "Nexora image integration post", imageId: uploadedImageBody.imageId }),
+  });
+  assert.equal(imagePost.status, 201);
+  const imagePostBody = await imagePost.json() as { post: { id: string; images: Array<{ id: string; mimeType: string }> } };
+  assert.equal(imagePostBody.post.images.length, 1);
+  assert.equal(imagePostBody.post.images[0]!.id, uploadedImageBody.imageId);
+  assert.equal(imagePostBody.post.images[0]!.mimeType, "image/png");
+
+  const linkedImageRead = await request(`/community/images/${uploadedImageBody.imageId}`);
+  assert.equal(linkedImageRead.status, 200);
+  assert.equal(linkedImageRead.headers.get("content-type"), "image/png");
+
   const otherUserDelete = await request(`/community/posts/${postId}`, {
     method: "DELETE", headers: secondAuth,
   });
