@@ -122,3 +122,9 @@
 - commit إصلاح workflow: 92ce68463aca066ee1469479d5bbdd11e2303051.
 - تم إطلاق تشغيل تحديث lockfile رقم 52183184712 وتشغيل CI رقم 52183184921 على commit الإصلاح؛ كانا بحالة queued وقت تسجيل هذا السطر، لذلك لم تُعلن نتيجة بعد.
 - الحالة: المرحلة 2 ما زالت قيد التنفيذ. لا تزال نتيجة lockfile commit والفحوص على commit واحد مطلوبة قبل إغلاقها.
+
+
+### تأكيد نشر lockfile وتشغيل تحقق نظيف — 2026-12-28
+- نجح workflow تحديث الاعتماديات رقم 52183184712. في المحاولة الثانية جرى جلب آخر commit بعد تعارض دفع أولي، ثم إعادة توليد lockfile؛ نجح frozen install وTypeScript وExpo SDK 54 check، ونُشر commit lockfile 3741853820d551ce86105bcf5a24f30e4f87485f بنجاح.
+- تشغيل CI رقم 52183261484 فشل لأنه بدأ على commit السابق 1997f07 قبل نشر lockfile، وأظهر السجل أن expo وexpo-constants في lockfile لم يتوافقا بعد مع manifest. هذا التشغيل لا يختبر commit lockfile الجديد.
+- تم تفعيل workflow_dispatch في .github/workflows/ci.yml عبر commit 47746be5e69136d6d637e60917148f38da9745ba لتسهيل إعادة التحقق اليدوي. ننتظر تشغيل CI على أحدث HEAD قبل إعلان اكتمال المرحلة الثانية.
