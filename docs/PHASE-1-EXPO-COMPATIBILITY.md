@@ -68,3 +68,11 @@ GitHub file editor لا يشغل pnpm ولا يستطيع توليد lockfile ب
 - يجب الحفاظ على التوافق مع peer dependencies لحزم Radix وreact-day-picker وVite قبل اعتماد النسخ النهائية.
 - بعد تحديث lockfile، إعادة تشغيل pnpm install --frozen-lockfile ثم pnpm run typecheck. لا يعتبر الإصلاح ناجحاً حتى ينجح CI.
 - لم يتم تعديل calendar.tsx أو spinner.tsx لأنهما موضع ظهور التعارض لا مصدره.
+
+## تنفيذ إصلاح التبعيات آلياً — 2026-12-28
+- تم تعديل catalog في pnpm-workspace.yaml لتوحيد @types/react على ~19.1.17 و@types/react-dom على ~19.1.7، وإزالة اختلاف catalog بين تطبيق الهاتف وmockup-sandbox.
+- تم تحويل تطبيق الهاتف لاستخدام catalog نفسه لتعريفات React بدلاً من نطاق مستقل.
+- تمت مواءمة حزم Expo التي كانت على SDK 56 مع إصدارات SDK 54 الرسمية: expo-contacts ~15.0.11، expo-crypto ~15.0.9، expo-local-authentication ~17.0.9، expo-notifications ~0.32.17، expo-secure-store ~15.0.8.
+- أضيف workflow باسم refresh-lockfile.yml ليشغل pnpm 10.28.1 على GitHub Actions ويعيد توليد pnpm-lock.yaml ثم يحفظ التغيير على فرع العمل. هذا يحل عائق عدم وجود طرفية محلية دون مطالبة المستخدم بتشغيل الأوامر.
+- التغييرات محفوظة على audit/phase-1-baseline فقط. لم يتم تعديل main.
+- التحقق النهائي ما زال جارياً؛ يجب انتظار lockfile workflow ثم CI. لا تعتبر المرحلة 1 منتهية قبل نجاح frozen install وtypecheck وExpo install check.
