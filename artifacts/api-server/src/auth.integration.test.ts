@@ -217,6 +217,72 @@ test("authentication API: validation, register, login, /me and logout", async ()
   const friendsAfterRemoval = await request("/friends", { headers: firstAuth });
   assert.equal((await friendsAfterRemoval.json() as { friends: Array<unknown> }).friends.length, 0);
 
+  // Feed and post lifecycle: creation, visibility in feeds, ownership, edit and delete.
+  const anonymousFeed = await request("/community/posts");
+  assert.equal(anonymousFeed.status, 401, "feed requires authentication");
+
+  const invalidPost = await request("/community/posts", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ content: "" }),
+  });
+  assert.equal(invalidPost.status, 400, "empty posts must be rejected");
+
+  const createdPost = await request("/community/posts", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ content: "Nexora integration post" }),
+  });
+  assert.equal(createdPost.status, 201);
+  const createdPostBody = await createdPost.json() as { post: { id: string; content: string; author: { id: string }; likesCount: number; commentsCount: number } };
+  assert.equal(createdPostBody.post.content, "Nexora integration post");
+  assert.equal(createdPostBody.post.author.id, registrationBody.user.id);
+  assert.equal(createdPostBody.post.likesCount, 0);
+  assert.equal(createdPostBody.post.commentsCount, 0);
+  const postId = createdPostBody.post.id;
+
+  const mainFeed = await request("/community/posts", { headers: firstAuth });
+  assert.equal(mainFeed.status, 200);
+  const mainFeedBody = await mainFeed.json() as { posts: Array<{ id: string; content: string; isLiked: boolean }> };
+  assert.ok(mainFeedBody.posts.some((post) => post.id === postId && post.content === "Nexora integration post"));
+
+  const followingFeed = await request("/community/posts/following", { headers: firstAuth });
+  assert.equal(followingFeed.status, 200);
+  const followingFeedBody = await followingFeed.json() as { posts: Array<{ id: string }> };
+  assert.ok(followingFeedBody.posts.some((post) => post.id === postId), "following feed includes own posts");
+
+  const otherUserEdit = await request(`/community/posts/${postId}`, {
+    method: "PUT", headers: secondAuth, body: JSON.stringify({ content: "Unauthorized edit" }),
+  });
+  assert.equal(otherUserEdit.status, 403, "only post owner can edit");
+
+  const invalidEdit = await request(`/community/posts/${postId}`, {
+    method: "PUT", headers: firstAuth, body: JSON.stringify({ content: "" }),
+  });
+  assert.equal(invalidEdit.status, 400, "empty post edits must be rejected");
+
+  const editedPost = await request(`/community/posts/${postId}`, {
+    method: "PUT", headers: firstAuth, body: JSON.stringify({ content: "Nexora edited post" }),
+  });
+  assert.equal(editedPost.status, 200);
+  assert.equal((await editedPost.json() as { post: { content: string } }).post.content, "Nexora edited post");
+
+  const otherUserDelete = await request(`/community/posts/${postId}`, {
+    method: "DELETE", headers: secondAuth,
+  });
+  assert.equal(otherUserDelete.status, 403, "only post owner can delete");
+
+  const deletedPost = await request(`/community/posts/${postId}`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal(deletedPost.status, 200);
+  assert.equal((await deletedPost.json() as { deleted: boolean }).deleted, true);
+
+  const deletedPostLookup = await request("/community/posts", { headers: firstAuth });
+  const deletedPostFeed = await deletedPostLookup.json() as { posts: Array<{ id: string }> };
+  assert.equal(deletedPostFeed.posts.some((post) => post.id === postId), false);
+
+  const missingPostDelete = await request(`/community/posts/${postId}`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal(missingPostDelete.status, 404);
+
   const logout = await request("/auth/logout", {
     method: "POST",
     headers: { authorization: `Bearer ${loginBody.token}` },
