@@ -57,3 +57,14 @@ GitHub file editor لا يشغل pnpm ولا يستطيع توليد lockfile ب
 - لا نغيّر package manifests قبل وجود pnpm فعلي لتوليد pnpm-lock.yaml ثم التحقق عبر pnpm install --frozen-lockfile.
 - بعد توحيد تعريفات React على خط React 19.1 المتوافق مع SDK 54، يجب فحص peers للحزم الويب وإعادة التوليد ثم تشغيل typecheck وExpo install check.
 - لا نحدّث React/React Native أو Expo إلى SDK أحدث؛ خط المشروع المعتمد حالياً Expo 54 / React Native 0.81.5 / React 19.1.0.
+## نتيجة فحص CI بعد التدقيق — 2026-12-28
+- Run 52178834713 انتهى بالفشل. رابط التشغيل: https://github.com/hafizabrahem75-cpu/Nexora/actions/runs/52178834713
+- pnpm install --frozen-lockfile نجح، وفحوص typecheck:libs وapi-server وmobile وscripts نجحت.
+- الفشل الوحيد المسجل في artifacts/mockup-sandbox عند calendar.tsx:132 وspinner.tsx:7، والخطأ TS2322 في React.Ref مع تعريف VoidOrUndefinedOnly متكرر.
+- أثبت فحص pnpm-lock.yaml أن mockup-sandbox يسحب @types/react 19.2.14 و@types/react-dom 19.2.3، بينما mobile مثبت على @types/react ~19.1.10 و@types/react-dom ~19.1.7، وحزم React Native في lockfile مربوطة بتعريفات React 19.1.17. كما أن catalog في pnpm-workspace.yaml يستخدم ^19.2.0 لكلا حزمتي types. هذا اختلاف مثبت في lockfile يفسر تضارب Ref.
+
+## الإصلاح المطلوب — لم ينفذ بعد
+- توحيد @types/react و@types/react-dom في catalog وعلى مستوى workspace إلى سلسلة 19.1 المتوافقة مع React 19.1.0 وExpo SDK 54 / RN 0.81.5، ثم إعادة توليد pnpm-lock.yaml باستخدام pnpm 10.28.1 (ممنوع تحرير lockfile يدوياً).
+- يجب الحفاظ على التوافق مع peer dependencies لحزم Radix وreact-day-picker وVite قبل اعتماد النسخ النهائية.
+- بعد تحديث lockfile، إعادة تشغيل pnpm install --frozen-lockfile ثم pnpm run typecheck. لا يعتبر الإصلاح ناجحاً حتى ينجح CI.
+- لم يتم تعديل calendar.tsx أو spinner.tsx لأنهما موضع ظهور التعارض لا مصدره.
