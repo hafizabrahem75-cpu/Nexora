@@ -28,4 +28,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run workspace typecheck
         run: pnpm run typecheck
+      - name: Expo SDK 54 compatibility
+        run: pnpm --filter @workspace/mobile exec expo install --check
 # Lockfile verification follows the generated-lockfile commit.
