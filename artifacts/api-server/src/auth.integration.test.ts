@@ -28,9 +28,12 @@ async function request(path: string, options: RequestInit = {}) {
 const testEmail = `auth-test-${crypto.randomUUID()}@nexora.invalid`;
 const password = "Nexora-Test-Password-2026!";
 const username = `test_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+const secondTestEmail = `auth-test-${crypto.randomUUID()}@nexora.invalid`;
+const secondUsername = `test_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
 after(async () => {
   await db.delete(usersTable).where(eq(usersTable.email, testEmail));
+  await db.delete(usersTable).where(eq(usersTable.email, secondTestEmail));
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await pool.end();
 });
@@ -120,6 +123,99 @@ test("authentication API: validation, register, login, /me and logout", async ()
     headers: { authorization: `Bearer ${loginBody.token}` },
   });
   assert.equal(missingProfile.status, 404, "unknown profile IDs should return 404");
+
+  // A second isolated account exercises friendship and follow relationships.
+  const secondRegistration = await request("/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email: secondTestEmail, password, name: "Nexora Friend Test", username: secondUsername }),
+  });
+  assert.equal(secondRegistration.status, 201);
+  const secondBody = await secondRegistration.json() as { token: string; user: { id: string } };
+  const firstAuth = { authorization: `Bearer ${loginBody.token}` };
+  const secondAuth = { authorization: `Bearer ${secondBody.token}` };
+
+  const selfFriendRequest = await request("/friends/request", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ receiverId: registrationBody.user.id }),
+  });
+  assert.equal(selfFriendRequest.status, 400, "self friend requests must be rejected");
+
+  const anonymousFriendList = await request("/friends", {});
+  assert.equal(anonymousFriendList.status, 401, "friend list requires authentication");
+
+  const sentRequest = await request("/friends/request", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ receiverId: secondBody.user.id }),
+  });
+  assert.equal(sentRequest.status, 201);
+  const sentBody = await sentRequest.json() as { request: { id: string; senderId: string; receiverId: string; status: string } };
+  assert.equal(sentBody.request.senderId, registrationBody.user.id);
+  assert.equal(sentBody.request.receiverId, secondBody.user.id);
+  assert.equal(sentBody.request.status, "pending");
+
+  const duplicateFriendRequest = await request("/friends/request", {
+    method: "POST", headers: firstAuth, body: JSON.stringify({ receiverId: secondBody.user.id }),
+  });
+  assert.equal(duplicateFriendRequest.status, 409, "duplicate pending friend request must be rejected");
+
+  const outgoingRequests = await request("/friends/requests", { headers: firstAuth });
+  assert.equal(outgoingRequests.status, 200);
+  const outgoingBody = await outgoingRequests.json() as { incoming: unknown[]; outgoing: Array<{ id: string }> };
+  assert.equal(outgoingBody.outgoing.length, 1);
+
+  const incomingRequests = await request("/friends/requests", { headers: secondAuth });
+  const incomingBody = await incomingRequests.json() as { incoming: Array<{ id: string; senderId: string }>; outgoing: unknown[] };
+  assert.equal(incomingBody.incoming.length, 1);
+  assert.equal(incomingBody.incoming[0]?.senderId, registrationBody.user.id);
+
+  const accepted = await request(`/friends/accept/${sentBody.request.id}`, {
+    method: "POST", headers: secondAuth, body: JSON.stringify({}),
+  });
+  assert.equal(accepted.status, 200);
+
+  const firstFriends = await request("/friends", { headers: firstAuth });
+  const firstFriendsBody = await firstFriends.json() as { friends: Array<{ id: string }> };
+  assert.ok(firstFriendsBody.friends.some((friend) => friend.id === secondBody.user.id));
+
+  const secondFriends = await request("/friends", { headers: secondAuth });
+  const secondFriendsBody = await secondFriends.json() as { friends: Array<{ id: string }> };
+  assert.ok(secondFriendsBody.friends.some((friend) => friend.id === registrationBody.user.id));
+
+  const followSelf = await request(`/follows/${registrationBody.user.id}`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal(followSelf.status, 400, "self-follow must be rejected");
+
+  const followed = await request(`/follows/${secondBody.user.id}`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal(followed.status, 200);
+  assert.equal((await followed.json() as { followed: boolean }).followed, true);
+
+  const duplicateFollow = await request(`/follows/${secondBody.user.id}`, {
+    method: "POST", headers: firstAuth, body: JSON.stringify({}),
+  });
+  assert.equal(duplicateFollow.status, 200, "duplicate follow remains idempotent");
+
+  const followers = await request(`/follows/${secondBody.user.id}/followers`, { headers: secondAuth });
+  const followersBody = await followers.json() as { followers: Array<{ id: string }> };
+  assert.ok(followersBody.followers.some((user) => user.id === registrationBody.user.id));
+
+  const following = await request(`/follows/${registrationBody.user.id}/following`, { headers: firstAuth });
+  const followingBody = await following.json() as { following: Array<{ id: string }> };
+  assert.ok(followingBody.following.some((user) => user.id === secondBody.user.id));
+
+  const unfollowed = await request(`/follows/${secondBody.user.id}`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal(unfollowed.status, 200);
+  const followingAfterUnfollow = await request(`/follows/${registrationBody.user.id}/following`, { headers: firstAuth });
+  assert.equal((await followingAfterUnfollow.json() as { following: Array<unknown> }).following.length, 0);
+
+  const removedFriend = await request(`/friends/${secondBody.user.id}`, {
+    method: "DELETE", headers: firstAuth,
+  });
+  assert.equal(removedFriend.status, 200);
+  const friendsAfterRemoval = await request("/friends", { headers: firstAuth });
+  assert.equal((await friendsAfterRemoval.json() as { friends: Array<unknown> }).friends.length, 0);
 
   const logout = await request("/auth/logout", {
     method: "POST",
