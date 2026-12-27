@@ -40,3 +40,9 @@
 
 ## الخطوة التالية
 توحيد أنواع React/React DOM على إصدارات متوافقة مع React 19.1 وRN 0.81 وExpo 54، ثم توليد pnpm-lock.yaml بأداة pnpm فعلية وتشغيل CI مجدداً. لا تعدل lockfile يدوياً ولا تغيّر ملفات التطبيق لمعالجة تعارض التبعيات.
+
+### تدقيق توافق Expo الإضافي — 2026-12-28
+- تمت مراجعة artifacts/mobile/package.json ومقارنته بملف Expo الرسمي packages/expo/bundledNativeModules.json على فرع sdk-54.
+- تأكد وجود خمس حزم بإصدارات SDK 56 داخل تطبيق SDK 54: expo-contacts، expo-crypto، expo-local-authentication، expo-notifications، expo-secure-store.
+- وثّقت الإصدارات الرسمية المقابلة لـ SDK 54 في docs/PHASE-1-EXPO-COMPATIBILITY.md.
+- لم تُعدّل manifests أو lockfile بعد؛ لا يمكن توليد lockfile صحيح دون pnpm فعلي. المرحلة 1 ما زالت قيد التنفيذ، والمرحلة 2 لم تبدأ.
