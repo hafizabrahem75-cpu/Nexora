@@ -39,3 +39,42 @@ jobs:
 # Lockfile verification follows the generated-lockfile commit.
 
 # Dependency refresh workflow owns lockfile generation; CI validates the committed result.
+
+  api-auth-tests:
+    name: API authentication integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: nexora
+          POSTGRES_DB: nexora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexora -d nexora_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://nexora:nexora@localhost:5432/nexora_test
+      PORT: "4317"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Pin pnpm version
+        run: corepack prepare pnpm@10.28.1 --activate
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Apply database schema to disposable test database
+        run: pnpm --filter @workspace/db push
+      - name: Run authentication integration tests
+        run: pnpm --filter @workspace/api-server test
