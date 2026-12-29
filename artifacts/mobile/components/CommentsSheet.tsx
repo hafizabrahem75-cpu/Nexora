@@ -111,6 +111,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
   useEffect(() => {
     if (!postId || !token) return;
     setComments([]);
+    setReplyTo(null);
     setLoading(true);
     apiFetch<{ comments: Comment[] }>(`/community/posts/${postId}/comments`, { token })
       .then(({ comments: data }) => setComments(data))
@@ -141,7 +142,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
 
   const submitComment = useCallback(async () => {
     const content = inputText.trim();
-    if (!content || !postId || !token || submitting) return;
+    if (!content || !postId || !token || !user || submitting) return;
 
     // Optimistic insert
     const optimisticId = `opt-${Date.now()}`;
@@ -151,11 +152,11 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
       parentCommentId: replyTo?.id ?? null,
       createdAt: new Date().toISOString(),
       author: {
-        id:             user!.id,
-        name:           user!.name,
-        username:       user!.username ?? "",
-        avatarColor:    user!.avatarColor,
-        avatarImageUri: (user!.avatarImageUri as string | null | undefined) ?? null,
+        id:             user.id,
+        name:           user.name,
+        username:       user.username ?? "",
+        avatarColor:    user.avatarColor,
+        avatarImageUri: (user.avatarImageUri as string | null | undefined) ?? null,
       },
     };
     setComments((prev) => [...prev, optimistic]);
@@ -169,8 +170,12 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
         `/community/posts/${postId}/comments`,
         { method: "POST", token, body: JSON.stringify({ content, ...(replyTo ? { parentCommentId: replyTo.id } : {}) }) },
       );
-      // Replace optimistic with real comment
-      setComments((prev) => prev.map((c) => (c.id === optimisticId ? comment : c)));
+      // Replace the optimistic row and deduplicate a WebSocket event that may arrive first.
+      setComments((prev) => [
+        ...prev.filter((c) => c.id !== optimisticId && c.id !== comment.id),
+        comment,
+      ]);
+      setReplyTo((current) => current?.id === replyTo?.id ? null : current);
       onCommentsCountChange(postId, commentsCount);
     } catch {
       // Revert optimistic
@@ -245,10 +250,12 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
                           <Text style={styles.commentName}>{c.author.name}</Text>
                         </View>
                         <Text style={styles.commentText}>{c.content}</Text>
-                        <Pressable onPress={() => { setReplyTo(c); inputRef.current?.focus(); }} style={styles.replyAction}>
-                          <Feather name="corner-up-right" size={13} color={colors.textSecondary} />
-                          <Text style={styles.replyActionText}>رد</Text>
-                        </Pressable>
+                        {!c.id.startsWith("opt-") ? (
+                          <Pressable onPress={() => { setReplyTo(c); inputRef.current?.focus(); }} style={styles.replyAction}>
+                            <Feather name="corner-up-right" size={13} color={colors.textSecondary} />
+                            <Text style={styles.replyActionText}>رد</Text>
+                          </Pressable>
+                        ) : null}
                       </View>
                     </View>
                     {comments.filter((reply) => reply.parentCommentId === c.id).map((reply) => (
