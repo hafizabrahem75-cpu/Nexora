@@ -1,5 +1,5 @@
 import { db, communityPostsTable, followsTable, postCommentsTable, postLikesTable, postReportsTable, postImagesTable, savedPostsTable, usersTable } from "@workspace/db";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod/v4";
@@ -256,6 +256,85 @@ router.get("/images/:id", async (req, res) => {
   } catch (err) {
     // req.log not available (no pino on this path) — use console as fallback
     console.error("servePostImage failed", err);
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// ─── GET /community/posts/search ──────────────────────────────────────────────
+// Authenticated, bounded search across post text and public author identifiers.
+const searchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  keyGenerator: byUser,
+  message: { error: "طلبات بحث كثيرة جداً، يرجى المحاولة بعد قليل" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+router.get("/posts/search", requireAuth, searchLimiter, async (req: AuthRequest, res) => {
+  const rawQuery = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (rawQuery.length < 2 || rawQuery.length > 100) {
+    res.status(400).json({ error: "عبارة البحث يجب أن تكون بين حرفين و100 حرف" });
+    return;
+  }
+
+  const rawLimit = Number(req.query.limit ?? 20);
+  if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
+    res.status(400).json({ error: "حد النتائج يجب أن يكون رقماً بين 1 و50" });
+    return;
+  }
+
+  // Escape LIKE metacharacters so user input is treated as literal text.
+  const escaped = rawQuery.replace(/[\\%_]/g, "\\// ─── GET /community/posts ─────────────────────────────────────────────────────");
+  const pattern = `%${escaped}%`;
+
+  try {
+    const rows = await db
+      .select({
+        id: communityPostsTable.id,
+        content: communityPostsTable.content,
+        likesCount: communityPostsTable.likesCount,
+        commentsCount: communityPostsTable.commentsCount,
+        createdAt: communityPostsTable.createdAt,
+        author: {
+          id: usersTable.id,
+          name: usersTable.name,
+          username: usersTable.username,
+          avatarColor: usersTable.avatarColor,
+          avatarImageUri: usersTable.avatarImageUri,
+        },
+      })
+      .from(communityPostsTable)
+      .innerJoin(usersTable, eq(communityPostsTable.userId, usersTable.id))
+      .where(or(
+        ilike(communityPostsTable.content, pattern),
+        ilike(usersTable.name, pattern),
+        ilike(usersTable.username, pattern),
+      ))
+      .orderBy(desc(communityPostsTable.createdAt))
+      .limit(rawLimit);
+
+    const postIds = rows.map((row) => row.id);
+    const [likedRows, imageMap] = await Promise.all([
+      postIds.length
+        ? db.select({ postId: postLikesTable.postId })
+            .from(postLikesTable)
+            .where(and(eq(postLikesTable.userId, req.userId!), inArray(postLikesTable.postId, postIds)))
+        : Promise.resolve([]),
+      fetchImagesForPosts(postIds),
+    ]);
+    const likedSet = new Set(likedRows.map((row) => row.postId));
+    res.json({
+      posts: rows.map((row) => ({
+        ...row,
+        isLiked: likedSet.has(row.id),
+        images: imageMap.get(row.id) ?? [],
+      })),
+      query: rawQuery,
+      count: rows.length,
+    });
+  } catch (err) {
+    req.log.error(err, "searchCommunityPosts failed");
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
