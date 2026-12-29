@@ -807,6 +807,7 @@ router.get("/posts/:id/comments", requireAuth, async (req: AuthRequest, res) => 
       .select({
         id:        postCommentsTable.id,
         content:   postCommentsTable.content,
+        parentCommentId: postCommentsTable.parentCommentId,
         createdAt: postCommentsTable.createdAt,
         author: {
           id:             usersTable.id,
@@ -831,7 +832,8 @@ router.get("/posts/:id/comments", requireAuth, async (req: AuthRequest, res) => 
 
 // ─── POST /community/posts/:id/comments ──────────────────────────────────────
 const CreateCommentBody = z.object({
-  content: z.string().min(1).max(2000),
+  content: z.string().trim().min(1).max(2000),
+  parentCommentId: z.string().uuid().optional(),
 });
 
 router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: AuthRequest, res) => {
@@ -842,9 +844,29 @@ router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: Auth
     return;
   }
   try {
+    if (parsed.data.parentCommentId) {
+      const [parent] = await db
+        .select({ id: postCommentsTable.id })
+        .from(postCommentsTable)
+        .where(and(
+          eq(postCommentsTable.id, parsed.data.parentCommentId),
+          eq(postCommentsTable.postId, postId),
+        ))
+        .limit(1);
+      if (!parent) {
+        res.status(404).json({ error: "التعليق الأصلي غير موجود في هذا المنشور" });
+        return;
+      }
+    }
+
     const [inserted] = await db
       .insert(postCommentsTable)
-      .values({ postId, userId: req.userId!, content: parsed.data.content })
+      .values({
+        postId,
+        userId: req.userId!,
+        content: parsed.data.content,
+        parentCommentId: parsed.data.parentCommentId ?? null,
+      })
       .returning();
 
     const [updated] = await db
@@ -856,6 +878,7 @@ router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: Auth
     const comment = {
       id:        inserted!.id,
       content:   inserted!.content,
+      parentCommentId: inserted!.parentCommentId,
       createdAt: inserted!.createdAt,
       author: {
         id:             req.user!.id,
