@@ -365,7 +365,7 @@ test("authentication API: validation, register, login, /me and logout", async ()
     method: "POST", headers: secondAuth, body: JSON.stringify({ content: "Nexora integration comment" }),
   });
   assert.equal(createdComment.status, 201);
-  const commentBody = await createdComment.json() as { comment: { id: string; content: string; author: { id: string } }; commentsCount: number };
+  const commentBody = await createdComment.json() as { comment: { id: string; content: string; parentCommentId: string | null; author: { id: string } }; commentsCount: number };
   assert.equal(commentBody.comment.content, "Nexora integration comment");
   assert.equal(commentBody.comment.author.id, secondBody.user.id);
   assert.equal(commentBody.commentsCount, 1);
@@ -397,7 +397,7 @@ test("authentication API: validation, register, login, /me and logout", async ()
   const interactedPost = postAfterInteractionsBody.posts.find((post) => post.id === postId);
   assert.ok(interactedPost);
   assert.equal(interactedPost.likesCount, 1);
-  assert.equal(interactedPost.commentsCount, 1);
+  assert.equal(interactedPost.commentsCount, 2);
 
   // Notifications: like/comment events reach only the post owner and can be marked read.
   let ownerNotifications: Array<{ id: string; type: string; read: boolean; userId: string }> = [];
