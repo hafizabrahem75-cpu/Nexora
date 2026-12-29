@@ -8,7 +8,7 @@ import { requireAuth, type AuthRequest } from "../middlewares/requireAuth";
 
 
 const extractPostTags = (content: string): string[] =>
-  [...new Set((content.match(/#[\\p{L}\\p{N}_]{2,40}/gu) ?? [])
+  [...new Set((content.match(/#[\p{L}\p{N}_]{2,40}/gu) ?? [])
     .map((tag) => tag.slice(1).toLocaleLowerCase()))].slice(0, 20);
 
 const extractMentionUsernames = (content: string): string[] =>
@@ -363,7 +363,7 @@ router.get("/tags/:tag/posts", requireAuth, async (req: AuthRequest, res) => {
   const tag = typeof req.params.tag === "string"
     ? req.params.tag.replace(/^#/, "").trim().toLocaleLowerCase()
     : "";
-  if (!/^[\\p{L}\\p{N}_]{2,40}$/u.test(tag)) {
+  if (!/^[\p{L}\p{N}_]{2,40}$/u.test(tag)) {
     res.status(400).json({ error: "الوسم غير صالح" });
     return;
   }
