@@ -846,7 +846,7 @@ router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: Auth
   try {
     if (parsed.data.parentCommentId) {
       const [parent] = await db
-        .select({ id: postCommentsTable.id })
+        .select({ id: postCommentsTable.id, parentCommentId: postCommentsTable.parentCommentId })
         .from(postCommentsTable)
         .where(and(
           eq(postCommentsTable.id, parsed.data.parentCommentId),
@@ -855,6 +855,12 @@ router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: Auth
         .limit(1);
       if (!parent) {
         res.status(404).json({ error: "التعليق الأصلي غير موجود في هذا المنشور" });
+        return;
+      }
+      // The mobile UI intentionally supports one reply level. Reject replies to replies
+      // so the API cannot create comments that the current thread renderer would hide.
+      if (parent.parentCommentId) {
+        res.status(400).json({ error: "يمكن الرد على التعليق الأصلي فقط" });
         return;
       }
     }
