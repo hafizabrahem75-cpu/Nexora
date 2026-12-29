@@ -317,17 +317,52 @@ router.get("/posts/search", requireAuth, searchLimiter, async (req: AuthRequest,
     res.status(400).json({ error: "عبارة البحث يجب أن تكون بين حرفين و100 حرف" });
     return;
   }
-
   const rawLimit = Number(req.query.limit ?? 20);
   if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
     res.status(400).json({ error: "حد النتائج يجب أن يكون رقماً بين 1 و50" });
     return;
   }
+  const escaped = rawQuery.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+  const pattern = `%${escaped}%`;
+  try {
+    const rows = await db.select({
+      id: communityPostsTable.id, content: communityPostsTable.content,
+      likesCount: communityPostsTable.likesCount, commentsCount: communityPostsTable.commentsCount,
+      createdAt: communityPostsTable.createdAt,
+      author: { id: usersTable.id, name: usersTable.name, username: usersTable.username,
+        avatarColor: usersTable.avatarColor, avatarImageUri: usersTable.avatarImageUri },
+    }).from(communityPostsTable)
+      .innerJoin(usersTable, eq(communityPostsTable.userId, usersTable.id))
+      .where(or(
+        ilike(communityPostsTable.content, pattern),
+        ilike(usersTable.name, pattern),
+        ilike(usersTable.username, pattern),
+      ))
+      .orderBy(desc(communityPostsTable.createdAt)).limit(rawLimit);
+    const postIds = rows.map((row) => row.id);
+    const [likedRows, imageMap] = await Promise.all([
+      postIds.length
+        ? db.select({ postId: postLikesTable.postId }).from(postLikesTable)
+            .where(and(eq(postLikesTable.userId, req.userId!), inArray(postLikesTable.postId, postIds)))
+        : Promise.resolve([]),
+      fetchImagesForPosts(postIds),
+    ]);
+    const likedSet = new Set(likedRows.map((row) => row.postId));
+    res.json({
+      posts: rows.map((row) => ({ ...row, isLiked: likedSet.has(row.id), images: imageMap.get(row.id) ?? [] })),
+      query: rawQuery, count: rows.length,
+    });
+  } catch (err) {
+    req.log.error(err, "searchCommunityPosts failed");
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
 
-  // Escape LIKE metacharacters so user input is treated as literal text.
-  const escaped = rawQuery.replace(/[\\%_]/g, "\\// ─── GET /community/tags/:tag/posts ──────────────────────────────────────────
+// ─── GET /community/tags/:tag/posts ──────────────────────────────────────────
 router.get("/tags/:tag/posts", requireAuth, async (req: AuthRequest, res) => {
-  const tag = typeof req.params.tag === "string" ? req.params.tag.replace(/^#/, "").trim().toLocaleLowerCase() : "";
+  const tag = typeof req.params.tag === "string"
+    ? req.params.tag.replace(/^#/, "").trim().toLocaleLowerCase()
+    : "";
   if (!/^[\\p{L}\\p{N}_]{2,40}$/u.test(tag)) {
     res.status(400).json({ error: "الوسم غير صالح" });
     return;
@@ -351,60 +386,6 @@ router.get("/tags/:tag/posts", requireAuth, async (req: AuthRequest, res) => {
     res.json({ tag, posts: rows.map((row) => ({ ...row, images: imageMap.get(row.id) ?? [] })), count: rows.length });
   } catch (err) {
     req.log.error(err, "getPostsByTag failed");
-    res.status(500).json({ error: "خطأ في الخادم" });
-  }
-});
-
-// ─── GET /community/posts ─────────────────────────────────────────────────────");
-  const pattern = `%${escaped}%`;
-
-  try {
-    const rows = await db
-      .select({
-        id: communityPostsTable.id,
-        content: communityPostsTable.content,
-        likesCount: communityPostsTable.likesCount,
-        commentsCount: communityPostsTable.commentsCount,
-        createdAt: communityPostsTable.createdAt,
-        author: {
-          id: usersTable.id,
-          name: usersTable.name,
-          username: usersTable.username,
-          avatarColor: usersTable.avatarColor,
-          avatarImageUri: usersTable.avatarImageUri,
-        },
-      })
-      .from(communityPostsTable)
-      .innerJoin(usersTable, eq(communityPostsTable.userId, usersTable.id))
-      .where(or(
-        ilike(communityPostsTable.content, pattern),
-        ilike(usersTable.name, pattern),
-        ilike(usersTable.username, pattern),
-      ))
-      .orderBy(desc(communityPostsTable.createdAt))
-      .limit(rawLimit);
-
-    const postIds = rows.map((row) => row.id);
-    const [likedRows, imageMap] = await Promise.all([
-      postIds.length
-        ? db.select({ postId: postLikesTable.postId })
-            .from(postLikesTable)
-            .where(and(eq(postLikesTable.userId, req.userId!), inArray(postLikesTable.postId, postIds)))
-        : Promise.resolve([]),
-      fetchImagesForPosts(postIds),
-    ]);
-    const likedSet = new Set(likedRows.map((row) => row.postId));
-    res.json({
-      posts: rows.map((row) => ({
-        ...row,
-        isLiked: likedSet.has(row.id),
-        images: imageMap.get(row.id) ?? [],
-      })),
-      query: rawQuery,
-      count: rows.length,
-    });
-  } catch (err) {
-    req.log.error(err, "searchCommunityPosts failed");
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
