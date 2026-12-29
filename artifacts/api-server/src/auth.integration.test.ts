@@ -237,6 +237,39 @@ test("authentication API: validation, register, login, /me and logout", async ()
   assert.equal(createdPostBody.post.commentsCount, 0);
   const postId = createdPostBody.post.id;
 
+  // Hashtags and real-user mentions are persisted and mention notifications are scoped.
+  const taggedMentionPost = await request("/community/posts", {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ content: `Community launch #NexoraCommunity #Tech @${secondUsername}` }),
+  });
+  assert.equal(taggedMentionPost.status, 201);
+  const taggedMentionBody = await taggedMentionPost.json() as { post: { id: string } };
+  const taggedMentionPostId = taggedMentionBody.post.id;
+
+  const tagResults = await request("/community/tags/NexoraCommunity/posts", { headers: firstAuth });
+  assert.equal(tagResults.status, 200);
+  const tagResultsBody = await tagResults.json() as { posts: Array<{ id: string }>; count: number };
+  assert.ok(tagResultsBody.posts.some((post) => post.id === taggedMentionPostId));
+  assert.equal(tagResultsBody.count, tagResultsBody.posts.length);
+
+  const invalidTag = await request("/community/tags/x/posts", { headers: firstAuth });
+  assert.equal(invalidTag.status, 400);
+  const anonymousTagSearch = await request("/community/tags/NexoraCommunity/posts");
+  assert.equal(anonymousTagSearch.status, 401);
+
+  const secondNotifications = await request("/notifications", { headers: secondAuth });
+  assert.equal(secondNotifications.status, 200);
+  const secondNotificationsBody = await secondNotifications.json() as { notifications: Array<{ type: string; data: { postId?: string } }> };
+  assert.ok(secondNotificationsBody.notifications.some((item) =>
+    item.type === "post_mention" && item.data?.postId === taggedMentionPostId
+  ), "mentioned account should receive a notification referencing the post");
+
+  const firstNotifications = await request("/notifications", { headers: firstAuth });
+  const firstNotificationsBody = await firstNotifications.json() as { notifications: Array<{ type: string; data: { postId?: string } }> };
+  assert.equal(firstNotificationsBody.notifications.some((item) =>
+    item.type === "post_mention" && item.data?.postId === taggedMentionPostId
+  ), false, "mention notification must not be sent to the post author");
+
   // Community post search: authenticated, bounded input and literal text matching.
   const anonymousSearch = await request("/community/posts/search?q=Nexora");
   assert.equal(anonymousSearch.status, 401, "post search requires authentication");
