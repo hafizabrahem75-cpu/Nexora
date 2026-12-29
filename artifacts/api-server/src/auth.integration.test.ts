@@ -237,6 +237,26 @@ test("authentication API: validation, register, login, /me and logout", async ()
   assert.equal(createdPostBody.post.commentsCount, 0);
   const postId = createdPostBody.post.id;
 
+  // Community post search: authenticated, bounded input and literal text matching.
+  const anonymousSearch = await request("/community/posts/search?q=Nexora");
+  assert.equal(anonymousSearch.status, 401, "post search requires authentication");
+
+  const invalidShortSearch = await request("/community/posts/search?q=x", { headers: firstAuth });
+  assert.equal(invalidShortSearch.status, 400, "search terms shorter than two characters must be rejected");
+
+  const invalidSearchLimit = await request("/community/posts/search?q=Nexora&limit=999", { headers: firstAuth });
+  assert.equal(invalidSearchLimit.status, 400, "search result limit must be bounded");
+
+  const matchingSearch = await request("/community/posts/search?q=Nexora%20integration", { headers: firstAuth });
+  assert.equal(matchingSearch.status, 200);
+  const matchingSearchBody = await matchingSearch.json() as { posts: Array<{ id: string; content: string; isLiked: boolean; images: unknown[] }>; count: number };
+  assert.ok(matchingSearchBody.posts.some((post) => post.id === postId && post.content === "Nexora integration post"));
+  assert.equal(matchingSearchBody.count, matchingSearchBody.posts.length);
+
+  const noMatchSearch = await request("/community/posts/search?q=definitely-no-such-post-phrase", { headers: firstAuth });
+  assert.equal(noMatchSearch.status, 200);
+  assert.equal((await noMatchSearch.json() as { posts: unknown[] }).posts.length, 0);
+
   const mainFeed = await request("/community/posts", { headers: firstAuth });
   assert.equal(mainFeed.status, 200);
   const mainFeedBody = await mainFeed.json() as { posts: Array<{ id: string; content: string; isLiked: boolean }> };
