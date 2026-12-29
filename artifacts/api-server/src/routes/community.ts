@@ -1,10 +1,50 @@
-import { db, communityPostsTable, followsTable, postCommentsTable, postLikesTable, postReportsTable, postImagesTable, savedPostsTable, usersTable } from "@workspace/db";
+import { db, communityPostsTable, followsTable, postCommentsTable, postLikesTable, postReportsTable, postImagesTable, savedPostsTable, postTagsTable, postMentionsTable, notificationsTable, usersTable } from "@workspace/db";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod/v4";
 import { wsManager } from "../lib/wsManager";
 import { requireAuth, type AuthRequest } from "../middlewares/requireAuth";
+
+
+const extractPostTags = (content: string): string[] =>
+  [...new Set((content.match(/#[\\p{L}\\p{N}_]{2,40}/gu) ?? [])
+    .map((tag) => tag.slice(1).toLocaleLowerCase()))].slice(0, 20);
+
+const extractMentionUsernames = (content: string): string[] =>
+  [...new Set((content.match(/@([a-zA-Z0-9_]{3,30})/g) ?? [])
+    .map((mention) => mention.slice(1).toLowerCase()))].slice(0, 10);
+
+async function syncPostTagsAndMentions(postId: string, content: string, notifyUserId?: string) {
+  const tags = extractPostTags(content);
+  if (tags.length) {
+    await db.insert(postTagsTable).values(tags.map((tag) => ({ postId, tag }))).onConflictDoNothing();
+  }
+
+  const usernames = extractMentionUsernames(content);
+  if (!usernames.length) return;
+  const mentionedUsers = await db.select({ id: usersTable.id, username: usersTable.username, name: usersTable.name })
+    .from(usersTable)
+    .where(inArray(usersTable.username, usernames));
+  if (!mentionedUsers.length) return;
+
+  await db.insert(postMentionsTable)
+    .values(mentionedUsers.map((user) => ({ postId, mentionedUserId: user.id })))
+    .onConflictDoNothing();
+
+  if (notifyUserId) {
+    const recipients = mentionedUsers.filter((user) => user.id !== notifyUserId);
+    if (recipients.length) {
+      await db.insert(notificationsTable).values(recipients.map((user) => ({
+        userId: user.id,
+        type: "post_mention",
+        title: "تمت الإشارة إليك",
+        body: "أشار إليك مستخدم في منشور",
+        data: { postId },
+      })));
+    }
+  }
+}
 
 const router: IRouter = Router();
 
@@ -285,7 +325,37 @@ router.get("/posts/search", requireAuth, searchLimiter, async (req: AuthRequest,
   }
 
   // Escape LIKE metacharacters so user input is treated as literal text.
-  const escaped = rawQuery.replace(/[\\%_]/g, "\\// ─── GET /community/posts ─────────────────────────────────────────────────────");
+  const escaped = rawQuery.replace(/[\\%_]/g, "\\// ─── GET /community/tags/:tag/posts ──────────────────────────────────────────
+router.get("/tags/:tag/posts", requireAuth, async (req: AuthRequest, res) => {
+  const tag = typeof req.params.tag === "string" ? req.params.tag.replace(/^#/, "").trim().toLocaleLowerCase() : "";
+  if (!/^[\\p{L}\\p{N}_]{2,40}$/u.test(tag)) {
+    res.status(400).json({ error: "الوسم غير صالح" });
+    return;
+  }
+  try {
+    const matches = await db.select({ postId: postTagsTable.postId })
+      .from(postTagsTable).where(eq(postTagsTable.tag, tag)).limit(100);
+    const ids = matches.map((row) => row.postId);
+    if (!ids.length) { res.json({ tag, posts: [], count: 0 }); return; }
+    const rows = await db.select({
+      id: communityPostsTable.id, content: communityPostsTable.content,
+      likesCount: communityPostsTable.likesCount, commentsCount: communityPostsTable.commentsCount,
+      createdAt: communityPostsTable.createdAt,
+      author: { id: usersTable.id, name: usersTable.name, username: usersTable.username,
+        avatarColor: usersTable.avatarColor, avatarImageUri: usersTable.avatarImageUri },
+    }).from(communityPostsTable)
+      .innerJoin(usersTable, eq(communityPostsTable.userId, usersTable.id))
+      .where(inArray(communityPostsTable.id, ids))
+      .orderBy(desc(communityPostsTable.createdAt)).limit(100);
+    const imageMap = await fetchImagesForPosts(rows.map((row) => row.id));
+    res.json({ tag, posts: rows.map((row) => ({ ...row, images: imageMap.get(row.id) ?? [] })), count: rows.length });
+  } catch (err) {
+    req.log.error(err, "getPostsByTag failed");
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// ─── GET /community/posts ─────────────────────────────────────────────────────");
   const pattern = `%${escaped}%`;
 
   try {
@@ -527,6 +597,8 @@ router.post("/posts", requireAuth, postLimiter, async (req: AuthRequest, res) =>
       linkedImages = [{ id: claimed[0]!.id, mimeType: claimed[0]!.mimeType }];
     }
 
+    await syncPostTagsAndMentions(inserted!.id, content, userId);
+
     const post = {
       id:            inserted!.id,
       content:       inserted!.content,
@@ -573,6 +645,10 @@ router.put("/posts/:id", requireAuth, async (req: AuthRequest, res) => {
       .set({ content: parsed.data.content })
       .where(eq(communityPostsTable.id, postId))
       .returning();
+
+    await db.delete(postTagsTable).where(eq(postTagsTable.postId, postId));
+    await db.delete(postMentionsTable).where(eq(postMentionsTable.postId, postId));
+    await syncPostTagsAndMentions(postId, updated!.content, userId);
 
     wsManager.broadcastAll({ type: "post_updated", payload: { postId, content: updated!.content } });
     res.json({ post: updated });
