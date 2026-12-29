@@ -369,11 +369,28 @@ test("authentication API: validation, register, login, /me and logout", async ()
   assert.equal(commentBody.comment.content, "Nexora integration comment");
   assert.equal(commentBody.comment.author.id, secondBody.user.id);
   assert.equal(commentBody.commentsCount, 1);
+  assert.equal(commentBody.comment.parentCommentId, null);
+
+  const createdReply = await request(`/community/posts/${postId}/comments`, {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ content: "Nexora reply to comment", parentCommentId: commentBody.comment.id }),
+  });
+  assert.equal(createdReply.status, 201);
+  const replyBody = await createdReply.json() as { comment: { id: string; parentCommentId: string }; commentsCount: number };
+  assert.equal(replyBody.comment.parentCommentId, commentBody.comment.id);
+  assert.equal(replyBody.commentsCount, 2);
+
+  const invalidCrossPostReply = await request(`/community/posts/${postId}/comments`, {
+    method: "POST", headers: firstAuth,
+    body: JSON.stringify({ content: "Invalid parent", parentCommentId: "00000000-0000-4000-8000-000000000000" }),
+  });
+  assert.equal(invalidCrossPostReply.status, 404, "reply parent must belong to the same post");
 
   const commentList = await request(`/community/posts/${postId}/comments`, { headers: firstAuth });
   assert.equal(commentList.status, 200);
-  const commentListBody = await commentList.json() as { comments: Array<{ id: string; content: string }> };
+  const commentListBody = await commentList.json() as { comments: Array<{ id: string; content: string; parentCommentId: string | null }> };
   assert.ok(commentListBody.comments.some((comment) => comment.id === commentBody.comment.id));
+  assert.ok(commentListBody.comments.some((comment) => comment.id === replyBody.comment.id && comment.parentCommentId === commentBody.comment.id));
 
   const postAfterInteractions = await request("/community/posts", { headers: firstAuth });
   const postAfterInteractionsBody = await postAfterInteractions.json() as { posts: Array<{ id: string; likesCount: number; commentsCount: number }> };
