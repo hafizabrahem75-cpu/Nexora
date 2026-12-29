@@ -386,6 +386,12 @@ test("authentication API: validation, register, login, /me and logout", async ()
   });
   assert.equal(invalidCrossPostReply.status, 404, "reply parent must belong to the same post");
 
+  const nestedReply = await request(`/community/posts/${postId}/comments`, {
+    method: "POST", headers: secondAuth,
+    body: JSON.stringify({ content: "Reply to a reply must be rejected", parentCommentId: replyBody.comment.id }),
+  });
+  assert.equal(nestedReply.status, 400, "the current mobile thread UI supports one reply level only");
+
   const commentList = await request(`/community/posts/${postId}/comments`, { headers: firstAuth });
   assert.equal(commentList.status, 200);
   const commentListBody = await commentList.json() as { comments: Array<{ id: string; content: string; parentCommentId: string | null }> };
