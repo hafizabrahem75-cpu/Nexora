@@ -19,3 +19,5 @@ export * from "./follows";
 export * from "./saved_posts";
 export * from "./post_reports";
 export * from "./post_images";
+export * from "./post_tags";
+export * from "./post_mentions";
