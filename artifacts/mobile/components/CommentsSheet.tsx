@@ -35,6 +35,7 @@ interface CommentAuthor {
 export interface Comment {
   id: string;
   content: string;
+  parentCommentId: string | null;
   createdAt: string;
   author: CommentAuthor;
 }
@@ -99,6 +100,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
   const [loading, setLoading]       = useState(false);
   const [inputText, setInputText]   = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [replyTo, setReplyTo] = useState<Comment | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const inputRef  = useRef<TextInput>(null);
@@ -146,6 +148,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
     const optimistic: Comment = {
       id: optimisticId,
       content,
+      parentCommentId: replyTo?.id ?? null,
       createdAt: new Date().toISOString(),
       author: {
         id:             user!.id,
@@ -164,7 +167,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
     try {
       const { comment, commentsCount } = await apiFetch<{ comment: Comment; commentsCount: number }>(
         `/community/posts/${postId}/comments`,
-        { method: "POST", token, body: JSON.stringify({ content }) },
+        { method: "POST", token, body: JSON.stringify({ content, ...(replyTo ? { parentCommentId: replyTo.id } : {}) }) },
       );
       // Replace optimistic with real comment
       setComments((prev) => prev.map((c) => (c.id === optimisticId ? comment : c)));
@@ -176,10 +179,11 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
     } finally {
       setSubmitting(false);
     }
-  }, [inputText, postId, token, submitting, user, onCommentsCountChange]);
+  }, [inputText, postId, token, submitting, user, replyTo, onCommentsCountChange]);
 
   const handleClose = () => {
     setInputText("");
+    setReplyTo(null);
     setComments([]);
     onClose();
   };
@@ -231,23 +235,49 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
                   <Text style={styles.emptyText}>لا توجد تعليقات بعد</Text>
                 </View>
               ) : (
-                comments.map((c) => (
-                  <View key={c.id} style={styles.commentRow}>
-                    <Avatar author={c.author} size={32} />
-                    <View style={styles.commentBubble}>
-                      <View style={styles.commentMeta}>
-                        <Text style={styles.commentTime}>{formatRelativeDate(c.createdAt)}</Text>
-                        <Text style={styles.commentName}>{c.author.name}</Text>
+                comments.filter((c) => !c.parentCommentId).map((c) => (
+                  <View key={c.id} style={styles.thread}>
+                    <View style={styles.commentRow}>
+                      <Avatar author={c.author} size={32} />
+                      <View style={styles.commentBubble}>
+                        <View style={styles.commentMeta}>
+                          <Text style={styles.commentTime}>{formatRelativeDate(c.createdAt)}</Text>
+                          <Text style={styles.commentName}>{c.author.name}</Text>
+                        </View>
+                        <Text style={styles.commentText}>{c.content}</Text>
+                        <Pressable onPress={() => { setReplyTo(c); inputRef.current?.focus(); }} style={styles.replyAction}>
+                          <Feather name="corner-up-right" size={13} color={colors.textSecondary} />
+                          <Text style={styles.replyActionText}>رد</Text>
+                        </Pressable>
                       </View>
-                      <Text style={styles.commentText}>{c.content}</Text>
                     </View>
+                    {comments.filter((reply) => reply.parentCommentId === c.id).map((reply) => (
+                      <View key={reply.id} style={styles.replyRow}>
+                        <Avatar author={reply.author} size={27} />
+                        <View style={styles.replyBubble}>
+                          <View style={styles.commentMeta}>
+                            <Text style={styles.commentTime}>{formatRelativeDate(reply.createdAt)}</Text>
+                            <Text style={styles.commentName}>{reply.author.name}</Text>
+                          </View>
+                          <Text style={styles.commentText}>{reply.content}</Text>
+                        </View>
+                      </View>
+                    ))}
                   </View>
                 ))
               )}
             </ScrollView>
           )}
 
-          {/* Input row */}
+          {/* Reply context and input row */}
+          {replyTo ? (
+            <View style={[styles.replyContext, { borderTopColor: colors.border }]}>
+              <Pressable onPress={() => setReplyTo(null)} hitSlop={8}>
+                <Feather name="x" size={16} color={colors.textSecondary} />
+              </Pressable>
+              <Text style={styles.replyContextText} numberOfLines={1}>الرد على {replyTo.author.name}</Text>
+            </View>
+          ) : null}
           <View style={[styles.inputRow, { borderTopColor: colors.border }]}>
             {user ? (
               <Avatar
@@ -264,7 +294,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
             <TextInput
               ref={inputRef}
               style={[styles.input, { color: colors.text }]}
-              placeholder="أضف تعليقاً..."
+              placeholder={replyTo ? "اكتب ردك..." : "أضف تعليقاً..."}
               placeholderTextColor={colors.placeholder}
               value={inputText}
               onChangeText={setInputText}
@@ -340,6 +370,13 @@ function makeStyles(colors: ThemeColors) {
       fontSize: 13, fontFamily: "Inter_400Regular",
       color: colors.placeholder, writingDirection: "rtl",
     },
+    thread: { gap: 8 },
+    replyRow: { flexDirection: "row-reverse", gap: 8, marginRight: 42, alignItems: "flex-start" },
+    replyBubble: { flex: 1, backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 9, gap: 4 },
+    replyAction: { flexDirection: "row-reverse", alignItems: "center", alignSelf: "flex-start", gap: 4, marginTop: 4 },
+    replyActionText: { fontSize: 11, fontFamily: "Inter_500Medium", color: colors.textSecondary },
+    replyContext: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderTopWidth: 1 },
+    replyContextText: { flex: 1, textAlign: "right", fontSize: 12, fontFamily: "Inter_500Medium", color: colors.textSecondary },
     commentRow: {
       flexDirection: "row-reverse",
       gap: 10,
