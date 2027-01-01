@@ -1,4 +1,4 @@
-import { db, communityPostsTable, followsTable, postCommentsTable, postLikesTable, postReportsTable, postImagesTable, savedPostsTable, postTagsTable, postMentionsTable, notificationsTable, usersTable } from "@workspace/db";
+import { db, communityPostsTable, followsTable, postCommentsTable, postCommentLikesTable, postLikesTable, postReportsTable, postImagesTable, savedPostsTable, postTagsTable, postMentionsTable, notificationsTable, usersTable } from "@workspace/db";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
@@ -823,7 +823,25 @@ router.get("/posts/:id/comments", requireAuth, async (req: AuthRequest, res) => 
       .orderBy(asc(postCommentsTable.createdAt))
       .limit(200);
 
-    res.json({ comments: rows });
+    const commentIds = rows.map((row) => row.id);
+    const likes = commentIds.length
+      ? await db.select({ commentId: postCommentLikesTable.commentId, userId: postCommentLikesTable.userId })
+          .from(postCommentLikesTable)
+          .where(inArray(postCommentLikesTable.commentId, commentIds))
+      : [];
+    const counts = new Map<string, number>();
+    const likedByMe = new Set<string>();
+    for (const like of likes) {
+      counts.set(like.commentId, (counts.get(like.commentId) ?? 0) + 1);
+      if (like.userId === req.userId) likedByMe.add(like.commentId);
+    }
+    res.json({
+      comments: rows.map((comment) => ({
+        ...comment,
+        likesCount: counts.get(comment.id) ?? 0,
+        likedByMe: likedByMe.has(comment.id),
+      })),
+    });
   } catch (err) {
     req.log.error(err, "getComments failed");
     res.status(500).json({ error: "خطأ في الخادم" });
@@ -913,6 +931,46 @@ router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: Auth
     res.status(201).json({ comment, commentsCount: updated?.commentsCount ?? 0 });
   } catch (err) {
     req.log.error(err, "createComment failed");
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// ─── POST /community/comments/:id/like ────────────────────────────────────────
+router.post("/comments/:id/like", requireAuth, likeLimiter, async (req: AuthRequest, res) => {
+  const commentId = req.params.id as string;
+  try {
+    const [comment] = await db.select({ id: postCommentsTable.id, postId: postCommentsTable.postId })
+      .from(postCommentsTable).where(eq(postCommentsTable.id, commentId)).limit(1);
+    if (!comment) { res.status(404).json({ error: "التعليق غير موجود" }); return; }
+    const inserted = await db.insert(postCommentLikesTable)
+      .values({ userId: req.userId!, commentId }).onConflictDoNothing().returning();
+    const likes = await db.select({ userId: postCommentLikesTable.userId })
+      .from(postCommentLikesTable).where(eq(postCommentLikesTable.commentId, commentId));
+    const likesCount = likes.length;
+    wsManager.broadcastAll({ type: "post_comment_like_updated", payload: { postId: comment.postId, commentId, likesCount } });
+    res.json({ likedByMe: true, likesCount });
+  } catch (err) {
+    req.log.error(err, "likeComment failed");
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
+// ─── DELETE /community/comments/:id/like ─────────────────────────────────────
+router.delete("/comments/:id/like", requireAuth, likeLimiter, async (req: AuthRequest, res) => {
+  const commentId = req.params.id as string;
+  try {
+    const [comment] = await db.select({ id: postCommentsTable.id, postId: postCommentsTable.postId })
+      .from(postCommentsTable).where(eq(postCommentsTable.id, commentId)).limit(1);
+    if (!comment) { res.status(404).json({ error: "التعليق غير موجود" }); return; }
+    await db.delete(postCommentLikesTable)
+      .where(and(eq(postCommentLikesTable.userId, req.userId!), eq(postCommentLikesTable.commentId, commentId)));
+    const likes = await db.select({ userId: postCommentLikesTable.userId })
+      .from(postCommentLikesTable).where(eq(postCommentLikesTable.commentId, commentId));
+    const likesCount = likes.length;
+    wsManager.broadcastAll({ type: "post_comment_like_updated", payload: { postId: comment.postId, commentId, likesCount } });
+    res.json({ likedByMe: false, likesCount });
+  } catch (err) {
+    req.log.error(err, "unlikeComment failed");
     res.status(500).json({ error: "خطأ في الخادم" });
   }
 });
