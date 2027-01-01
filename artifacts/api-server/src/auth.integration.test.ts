@@ -392,18 +392,26 @@ test("authentication API: validation, register, login, /me and logout", async ()
   });
   assert.equal(nestedReply.status, 400, "the current mobile thread UI supports one reply level only");
 
+  const forbiddenCommentDelete = await request(`/community/comments/${commentBody.comment.id}`, { method: "DELETE", headers: firstAuth });
+  assert.equal(forbiddenCommentDelete.status, 403, "only the comment author may delete it");
+  const deleteParentComment = await request(`/community/comments/${commentBody.comment.id}`, { method: "DELETE", headers: secondAuth });
+  assert.equal(deleteParentComment.status, 200);
+  const deletedParentBody = await deleteParentComment.json() as { deleted: boolean; commentIds: string[]; commentsCount: number };
+  assert.equal(deletedParentBody.deleted, true);
+  assert.equal(deletedParentBody.commentIds.length, 2, "deleting a parent also deletes its replies");
+  assert.equal(deletedParentBody.commentsCount, 0);
+
   const commentList = await request(`/community/posts/${postId}/comments`, { headers: firstAuth });
   assert.equal(commentList.status, 200);
   const commentListBody = await commentList.json() as { comments: Array<{ id: string; content: string; parentCommentId: string | null }> };
-  assert.ok(commentListBody.comments.some((comment) => comment.id === commentBody.comment.id));
-  assert.ok(commentListBody.comments.some((comment) => comment.id === replyBody.comment.id && comment.parentCommentId === commentBody.comment.id));
+  assert.equal(commentListBody.comments.length, 0, "deleted parent and reply must no longer be returned");
 
   const postAfterInteractions = await request("/community/posts", { headers: firstAuth });
   const postAfterInteractionsBody = await postAfterInteractions.json() as { posts: Array<{ id: string; likesCount: number; commentsCount: number }> };
   const interactedPost = postAfterInteractionsBody.posts.find((post) => post.id === postId);
   assert.ok(interactedPost);
   assert.equal(interactedPost.likesCount, 1);
-  assert.equal(interactedPost.commentsCount, 2);
+  assert.equal(interactedPost.commentsCount, 0);
 
   // Notifications: like/comment events reach only the post owner and can be marked read.
   let ownerNotifications: Array<{ id: string; type: string; read: boolean; userId: string }> = [];
