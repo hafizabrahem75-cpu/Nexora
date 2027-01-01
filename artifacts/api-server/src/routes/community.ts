@@ -917,6 +917,44 @@ router.post("/posts/:id/comments", requireAuth, commentLimiter, async (req: Auth
   }
 });
 
+// ─── DELETE /community/comments/:id ──────────────────────────────────────────
+router.delete("/comments/:id", requireAuth, async (req: AuthRequest, res) => {
+  const commentId = req.params.id as string;
+  try {
+    const [target] = await db
+      .select({ id: postCommentsTable.id, postId: postCommentsTable.postId, userId: postCommentsTable.userId, parentCommentId: postCommentsTable.parentCommentId })
+      .from(postCommentsTable)
+      .where(eq(postCommentsTable.id, commentId))
+      .limit(1);
+    if (!target) {
+      res.status(404).json({ error: "التعليق غير موجود" });
+      return;
+    }
+    if (target.userId !== req.userId) {
+      res.status(403).json({ error: "لا تملك صلاحية حذف هذا التعليق" });
+      return;
+    }
+    const rows = target.parentCommentId
+      ? [{ id: target.id }]
+      : await db.select({ id: postCommentsTable.id }).from(postCommentsTable)
+          .where(or(eq(postCommentsTable.id, target.id), eq(postCommentsTable.parentCommentId, target.id)));
+    const commentIds = rows.map((row) => row.id);
+    await db.delete(postCommentsTable).where(inArray(postCommentsTable.id, commentIds));
+    const [updated] = await db.update(communityPostsTable)
+      .set({ commentsCount: sql`GREATEST(${communityPostsTable.commentsCount} - ${commentIds.length}, 0)` })
+      .where(eq(communityPostsTable.id, target.postId))
+      .returning({ commentsCount: communityPostsTable.commentsCount });
+    wsManager.broadcastAll({
+      type: "post_comment_deleted",
+      payload: { postId: target.postId, commentIds, commentsCount: updated?.commentsCount ?? 0 },
+    });
+    res.json({ deleted: true, commentIds, commentsCount: updated?.commentsCount ?? 0 });
+  } catch (err) {
+    req.log.error(err, "deleteComment failed");
+    res.status(500).json({ error: "خطأ في الخادم" });
+  }
+});
+
 // ─── POST /community/posts/:id/save ──────────────────────────────────────────
 router.post("/posts/:id/save", requireAuth, saveLimiter, async (req: AuthRequest, res) => {
   const postId = req.params.id as string;
