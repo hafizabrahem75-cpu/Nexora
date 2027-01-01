@@ -392,6 +392,22 @@ test("authentication API: validation, register, login, /me and logout", async ()
   });
   assert.equal(nestedReply.status, 400, "the current mobile thread UI supports one reply level only");
 
+  const anonymousCommentLike = await request(`/community/comments/${commentBody.comment.id}/like`, { method: "POST" });
+  assert.equal(anonymousCommentLike.status, 401);
+  const commentLike = await request(`/community/comments/${commentBody.comment.id}/like`, { method: "POST", headers: firstAuth });
+  assert.equal(commentLike.status, 200);
+  assert.deepEqual(await commentLike.json(), { likedByMe: true, likesCount: 1 });
+  const duplicateCommentLike = await request(`/community/comments/${commentBody.comment.id}/like`, { method: "POST", headers: firstAuth });
+  assert.deepEqual(await duplicateCommentLike.json(), { likedByMe: true, likesCount: 1 });
+  const replyCommentLike = await request(`/community/comments/${replyBody.comment.id}/like`, { method: "POST", headers: secondAuth });
+  assert.deepEqual(await replyCommentLike.json(), { likedByMe: true, likesCount: 1 });
+  const commentLikesList = await request(`/community/posts/${postId}/comments`, { headers: firstAuth });
+  const commentLikesBody = await commentLikesList.json() as { comments: Array<{ id: string; likesCount: number; likedByMe: boolean }> };
+  assert.equal(commentLikesBody.comments.find((item) => item.id === commentBody.comment.id)?.likesCount, 1);
+  assert.equal(commentLikesBody.comments.find((item) => item.id === commentBody.comment.id)?.likedByMe, true);
+  const removeCommentLike = await request(`/community/comments/${commentBody.comment.id}/like`, { method: "DELETE", headers: firstAuth });
+  assert.deepEqual(await removeCommentLike.json(), { likedByMe: false, likesCount: 0 });
+
   const forbiddenCommentDelete = await request(`/community/comments/${commentBody.comment.id}`, { method: "DELETE", headers: firstAuth });
   assert.equal(forbiddenCommentDelete.status, 403, "only the comment author may delete it");
   const deleteParentComment = await request(`/community/comments/${commentBody.comment.id}`, { method: "DELETE", headers: secondAuth });
