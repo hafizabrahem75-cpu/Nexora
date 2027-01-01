@@ -37,6 +37,8 @@ export interface Comment {
   id: string;
   content: string;
   parentCommentId: string | null;
+  likesCount: number;
+  likedByMe: boolean;
   createdAt: string;
   author: CommentAuthor;
 }
@@ -125,6 +127,12 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
   useEffect(() => {
     if (!postId) return;
     const remove = addWsListener((event) => {
+      if (event.type === "post_comment_like_updated") {
+        const { postId: pid, commentId, likesCount } = event.payload as { postId: string; commentId: string; likesCount: number };
+        if (pid !== postId) return;
+        setComments((prev) => prev.map((comment) => comment.id === commentId ? { ...comment, likesCount, likedByMe: comment.likedByMe } : comment));
+        return;
+      }
       if (event.type === "post_comment_deleted") {
         const { postId: pid, commentIds, commentsCount } = event.payload as { postId: string; commentIds: string[]; commentsCount: number };
         if (pid !== postId) return;
@@ -160,6 +168,8 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
       id: optimisticId,
       content,
       parentCommentId: replyTo?.id ?? null,
+      likesCount: 0,
+      likedByMe: false,
       createdAt: new Date().toISOString(),
       author: {
         id:             user.id,
@@ -195,6 +205,28 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
       setSubmitting(false);
     }
   }, [inputText, postId, token, submitting, user, replyTo, onCommentsCountChange]);
+
+  const toggleCommentLike = useCallback(async (comment: Comment) => {
+    if (!token || comment.id.startsWith("opt-")) return;
+    const wasLiked = comment.likedByMe;
+    setComments((prev) => prev.map((item) => item.id === comment.id
+      ? { ...item, likedByMe: !wasLiked, likesCount: Math.max(0, item.likesCount + (wasLiked ? -1 : 1)) }
+      : item));
+    try {
+      const result = await apiFetch<{ likedByMe: boolean; likesCount: number }>(
+        `/community/comments/${comment.id}/like`,
+        { method: wasLiked ? "DELETE" : "POST", token },
+      );
+      setComments((prev) => prev.map((item) => item.id === comment.id
+        ? { ...item, likedByMe: result.likedByMe, likesCount: result.likesCount }
+        : item));
+    } catch {
+      setComments((prev) => prev.map((item) => item.id === comment.id
+        ? { ...item, likedByMe: wasLiked, likesCount: comment.likesCount }
+        : item));
+      Alert.alert("تعذر تسجيل الإعجاب", "تحقق من الاتصال وحاول مرة أخرى.");
+    }
+  }, [token]);
 
   const deleteComment = useCallback((comment: Comment) => {
     if (!token || !postId || deletingCommentId) return;
@@ -290,6 +322,10 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
                           ) : null}
                         </View>
                         <Text style={styles.commentText}>{c.content}</Text>
+                        <Pressable onPress={() => toggleCommentLike(c)} disabled={c.id.startsWith("opt-")} style={styles.replyAction}>
+                          <Feather name="heart" size={13} color={c.likedByMe ? "#EF4444" : colors.textSecondary} />
+                          <Text style={[styles.replyActionText, c.likedByMe && { color: "#EF4444" }]}>{c.likesCount}</Text>
+                        </Pressable>
                         {!c.id.startsWith("opt-") ? (
                           <Pressable onPress={() => { setReplyTo(c); inputRef.current?.focus(); }} style={styles.replyAction}>
                             <Feather name="corner-up-right" size={13} color={colors.textSecondary} />
@@ -312,6 +348,10 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
                             ) : null}
                           </View>
                           <Text style={styles.commentText}>{reply.content}</Text>
+                          <Pressable onPress={() => toggleCommentLike(reply)} disabled={reply.id.startsWith("opt-")} style={styles.replyAction}>
+                            <Feather name="heart" size={12} color={reply.likedByMe ? "#EF4444" : colors.textSecondary} />
+                            <Text style={[styles.replyActionText, reply.likedByMe && { color: "#EF4444" }]}>{reply.likesCount}</Text>
+                          </Pressable>
                         </View>
                       </View>
                     ))}
