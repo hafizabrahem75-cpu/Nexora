@@ -13,6 +13,7 @@ export type WsEventType =
   | "post_liked"
   | "post_commented"
   | "post_deleted"
+  | "post_comment_deleted"
   | "post_updated";
 
 export interface WsEvent {
