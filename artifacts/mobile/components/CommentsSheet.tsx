@@ -3,6 +3,7 @@ import * as Haptics from "expo-haptics";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -101,6 +102,7 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
   const [inputText, setInputText]   = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const inputRef  = useRef<TextInput>(null);
@@ -123,6 +125,14 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
   useEffect(() => {
     if (!postId) return;
     const remove = addWsListener((event) => {
+      if (event.type === "post_comment_deleted") {
+        const { postId: pid, commentIds, commentsCount } = event.payload as { postId: string; commentIds: string[]; commentsCount: number };
+        if (pid !== postId) return;
+        setComments((prev) => prev.filter((comment) => !commentIds.includes(comment.id)));
+        setReplyTo((current) => current && commentIds.includes(current.id) ? null : current);
+        onCommentsCountChange(pid, commentsCount);
+        return;
+      }
       if (event.type !== "post_commented") return;
       const { postId: pid, comment, commentsCount } = event.payload as {
         postId: string;
@@ -186,6 +196,31 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
     }
   }, [inputText, postId, token, submitting, user, replyTo, onCommentsCountChange]);
 
+  const deleteComment = useCallback((comment: Comment) => {
+    if (!token || !postId || deletingCommentId) return;
+    Alert.alert("حذف التعليق", comment.parentCommentId
+      ? "هل تريد حذف هذا الرد؟"
+      : "سيتم حذف التعليق وردوده أيضاً. هل تريد المتابعة؟", [
+      { text: "إلغاء", style: "cancel" },
+      { text: "حذف", style: "destructive", onPress: async () => {
+        setDeletingCommentId(comment.id);
+        try {
+          const result = await apiFetch<{ deleted: boolean; commentIds: string[]; commentsCount: number }>(
+            `/community/comments/${comment.id}`, { method: "DELETE", token },
+          );
+          setComments((prev) => prev.filter((item) => !result.commentIds.includes(item.id)));
+          setReplyTo((current) => current && result.commentIds.includes(current.id) ? null : current);
+          onCommentsCountChange(postId, result.commentsCount);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch {
+          Alert.alert("تعذر الحذف", "لم نتمكن من حذف التعليق. حاول مرة أخرى.");
+        } finally {
+          setDeletingCommentId(null);
+        }
+      }},
+    ]);
+  }, [token, postId, deletingCommentId, onCommentsCountChange]);
+
   const handleClose = () => {
     setInputText("");
     setReplyTo(null);
@@ -248,6 +283,11 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
                         <View style={styles.commentMeta}>
                           <Text style={styles.commentTime}>{formatRelativeDate(c.createdAt)}</Text>
                           <Text style={styles.commentName}>{c.author.name}</Text>
+                          {c.author.id === user?.id ? (
+                            <Pressable onPress={() => deleteComment(c)} disabled={deletingCommentId === c.id} hitSlop={8}>
+                              {deletingCommentId === c.id ? <ActivityIndicator size="small" color={colors.textSecondary} /> : <Feather name="trash-2" size={13} color={colors.textSecondary} />}
+                            </Pressable>
+                          ) : null}
                         </View>
                         <Text style={styles.commentText}>{c.content}</Text>
                         {!c.id.startsWith("opt-") ? (
@@ -265,6 +305,11 @@ export default function CommentsSheet({ postId, onClose, onCommentsCountChange }
                           <View style={styles.commentMeta}>
                             <Text style={styles.commentTime}>{formatRelativeDate(reply.createdAt)}</Text>
                             <Text style={styles.commentName}>{reply.author.name}</Text>
+                            {reply.author.id === user?.id ? (
+                              <Pressable onPress={() => deleteComment(reply)} disabled={deletingCommentId === reply.id} hitSlop={8}>
+                                {deletingCommentId === reply.id ? <ActivityIndicator size="small" color={colors.textSecondary} /> : <Feather name="trash-2" size={12} color={colors.textSecondary} />}
+                              </Pressable>
+                            ) : null}
                           </View>
                           <Text style={styles.commentText}>{reply.content}</Text>
                         </View>
